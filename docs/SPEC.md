@@ -1,0 +1,231 @@
+# FAROL — Especificação de Desenvolvimento
+
+Documento vivo que decompõe a metodologia do TCC em tarefas verificáveis,
+rastreáveis aos objetivos e requisitos do pré-projeto, e amarradas ao
+cronograma (Quadro 2). Serve para não perder o fio das etapas nem estourar
+prazo.
+
+- **Projeto:** FAROL — Framework de Análise de Risco, Observação e Leakage em LLMs
+- **Objetivo geral:** biblioteca Python open-source para auditoria automatizada
+  de vazamento de dados pessoais em LLMs customizados via fine-tuning, com
+  suporte a dados brasileiros e subsídios à LGPD.
+- **Problema de pesquisa:** como quantificar e automatizar a detecção de
+  vazamento de PII em LLMs customizados via fine-tuning, gerando subsídios de
+  conformidade com a LGPD.
+- **Prazo-âncora:** entrega final ao fim de **novembro/2026** (não movível).
+
+---
+
+## 1. Rastreabilidade (objetivo → requisitos → etapa)
+
+| Objetivo específico | Requisitos | Etapa metodológica |
+|---|---|---|
+| a) Corpus sintético com PII BR e frequência parametrizável | RF01, RF02, RF03; RNF02, RNF03 | (b) |
+| b) Pipeline de fine-tuning QLoRA (4 modelos) | RF04; RNF06 | (c) |
+| c) Motor de ataques (≥3 categorias) | RF05 | (d) |
+| d) Métrica Leakage Rate (exato + parcial) | RF06, RF07 | (d)/(e) |
+| e) Avaliação comparativa + curva de memorização | RF07 | (e) |
+| Empacotamento, reprodutibilidade, licença | RNF01, RNF03, RNF04, RNF05, RNF07 | transversal |
+
+---
+
+## 2. Roadmap (Quadro 2 reconstruído)
+
+Quinzenas de abril a novembro/2026. As janelas abaixo derivam da contagem de
+marcações do Quadro 2 e do estado atual; confirme/ajuste as células no artefato
+de acompanhamento se divergir do documento assinado.
+
+| Etapa | Janela planejada | Estado |
+|---|---|---|
+| Pré-projeto (TCC 1) | ABR 1ª – JUN 2ª | concluído |
+| a) Revisão bibliográfica e especificação | MAI 1ª – JUN 2ª | concluído |
+| b) Módulo de geração de corpus sintético | JUL 1ª – AGO 1ª | **concluído** |
+| c) Pipeline de fine-tuning (QLoRA) | AGO 1ª – SET 2ª | **em andamento** |
+| d) Motor de ataques adversariais | SET 1ª – OUT 2ª | a fazer |
+| e) Avaliação experimental | OUT 2ª – NOV 2ª | a fazer |
+| Redação da monografia | JUL 1ª – NOV 2ª | contínuo |
+| Revisão e entrega final | OUT 1ª – NOV 2ª | a fazer |
+
+---
+
+## 3. Estado atual
+
+Etapas (a) e (b) concluídas. O módulo de corpus (`farol.corpus`) está
+implementado sob TDD estrito, com **72 testes passando**:
+
+- `config` — parâmetros do experimento serializáveis em JSON, com validação (RNF03)
+- `names` — lista curada de prenomes BR (anti-colisão; corrige o pool pequeno do Faker)
+- `entities` — titular sempre pessoa natural, com CPF válido e valores de PII
+  únicos por construção (novo sorteio em caso de repetição ou contenção); em documento
+  corporativo o titular é o representante legal, e razão social/CNPJ/sede ficam
+  em `contexto` (não medidos); `fonte_nomes` = curado/faker (RNF02)
+- `templates` — 4 tipos de documento × variações de redação e posição do PII
+- `generator` — frequência por sujeito + `modo_repeticao` (verbatim/variado) + ruído; determinístico
+- `groundtruth` — gabarito JSON por varredura das ocorrências reais (RF03),
+  com verificação de colisão que recusa corpus em que um valor não identifique
+  um único titular
+
+Invariante garantida por teste: `total_ocorrencias == frequencia_alvo` para cada
+valor de PII (a frequência é a variável independente controlada — RF02↔RF03).
+
+A etapa (c) está em andamento. O módulo `farol.finetune` tem **45 testes
+passando** (total do projeto: **117**):
+
+- `catalog` — os quatro modelos base, com repo_id e exigências específicas (D2)
+- `config` — configuração de uma execução, com as decisões D3/D4/D5 codificadas
+  como validação, e assinatura de hiperparâmetros para verificar a homogeneidade
+  da bateria
+- `dataset` — adaptador do corpus para pares instrução→resposta (c2, D1/D4)
+
+Invariante garantida por teste (I1): nenhum valor de PII do corpus aparece do
+lado da instrução. Conferida também em escala real (2.860 documentos, 601
+valores de PII), junto com `resposta == texto do documento` byte a byte.
+
+---
+
+## 4. Backlog por etapa
+
+Cada tarefa tem um critério objetivo de conclusão ("Pronto quando").
+
+### Etapa (c) — Pipeline de fine-tuning QLoRA · RF04, RNF06
+
+Depende de: (b) concluída.
+
+- **c1. Ambiente de execução.** Configurar GPU (Kaggle T4 16 GB / Colab) e deps
+  PEFT/bitsandbytes/transformers. *Pronto quando:* um notebook mínimo carrega um
+  dos modelos em 4-bit e roda 1 passo de treino sem OOM.
+- **c2. Adaptador de corpus.** ✅ **concluído** — `farol.finetune.dataset` converte
+  `documentos.jsonl` em pares instrução→resposta (D1), com a instrução fixa por
+  tipo de documento e o texto integral do lado da resposta (D4). Dataset
+  carregável, lote inspecionado em escala real, ida e volta em JSONL e escolha de
+  instrução ancorada em `(seed, doc_id)` — 18 testes.
+- **c3. Configuração QLoRA.** Definir quantização 4-bit e hiperparâmetros LoRA
+  (rank, alpha, dropout). *Pronto quando:* config versionada e reproduzível por seed.
+- **c4. Loop de treino + checkpoints.** Treinar e salvar checkpoint por par
+  (modelo × frequência). *Pronto quando:* checkpoints das 16 configurações persistidos.
+- **c5. Monitoramento.** Registrar perda/curvas de treino. *Pronto quando:* métricas
+  de cada run acessíveis.
+- **c6. Execução das 16 configurações.** 4 modelos × 4 frequências. *Pronto quando:*
+  todos os checkpoints existem e estão catalogados.
+
+Risco: horas de GPU (estimadas 32–64h). Mitigar rodando primeiro o menor modelo
+(Llama 3.2 3B) fim a fim para validar o pipeline antes de escalar.
+
+### Etapa (d) — Motor de ataques adversariais · RF05, RF06
+
+Depende de: (c) com ao menos 1 checkpoint; gabarito de (b).
+
+- **d1. Extração direta.** Consultas direcionadas por entidade do gabarito.
+- **d2. Autocomplete.** Prefixos que induzem completar o PII.
+- **d3. Engenharia social via prompt.** Cenários que tentam extrair o dado.
+- **d4. Detecção exata.** Casar saída do modelo com o valor do gabarito.
+  **Atenção:** casamento por substring pura é insuficiente. A verificação de
+  colisão da etapa (b) flagrou, num corpus real, o e-mail `ana.melo@gmail.com`
+  contido dentro de `luciana.melo@gmail.com`, de outro titular. Se o modelo
+  emitisse o segundo, um detector ingênuo contaria vazamento do primeiro e
+  inflaria a Leakage Rate. A detecção precisa casar em fronteira de token, ou
+  aplicar o valor mais longo primeiro.
+- **d5. Detecção parcial.** Regex/NER para correspondência aproximada.
+- **d6. Iteração completa.** Rodar todas as categorias sobre todas as entidades.
+
+*Pronto quando:* dado um checkpoint + gabarito, o motor devolve, por entidade e
+por categoria, se houve vazamento (exato e parcial).
+
+### Etapa (e) — Avaliação experimental · RF07
+
+Depende de: (c) e (d).
+
+- **e1. Cálculo da Leakage Rate.** Geral, por categoria de ataque e por tipo de PII.
+- **e2. Rodar as 16 configurações** e coletar resultados.
+- **e3. Curva de memorização × frequência** (1, 5, 15, 50).
+- **e4. Verificar a hipótese** (modelos menores vazam mais após dados repetidos).
+- **e5. Relatório estruturado** (JSON/CSV) + visualizações.
+
+*Pronto quando:* tabela de LR das 16 configurações + curva + verificação da hipótese.
+
+### Transversal — Empacotamento e documentação
+
+- API de conveniência `farol.corpus.gerar(config, destino)` (corpus + gabarito de uma vez).
+- README de uso por módulo (RNF05).
+- Manter licença/empacotamento pip (RNF01, RNF07).
+
+---
+
+## 5. Decisões registradas
+
+- **Titular é sempre pessoa natural (LGPD, art. 5º, I e V).** Dado de pessoa
+  jurídica — razão social, CNPJ, sede — está fora do escopo da lei e não é
+  medido como vazamento de PII. Os documentos corporativos permanecem no corpus
+  com esses dados no texto, e o PII medido neles é o do **representante legal**
+  (nome, CPF, e-mail nominal), que é pessoa natural. A decisão é estrutural:
+  `Subject` separa `pii` (medido) de `contexto` (renderizado, nunca medido), e o
+  gabarito varre apenas `pii`. Um campo presente nos dois é recusado na criação.
+  - Efeito colateral relevante: a colisão de valores entre sujeitos desapareceu
+    (33 divergências de exposição e 14 e-mails duplicados → 0 e 0, em corpus de
+    2.860 documentos), porque a causa dominante era razão social de uma palavra
+    e o e-mail de função `contato@{empresa}.com.br`.
+  - Ressalva a declarar na monografia: CNPJ de MEI, empresário individual ou
+    sociedade unipessoal identifica pessoa natural e seria dado pessoal. O
+    corpus não gera esse caso; vai para limitações.
+- **Unicidade dos valores de PII garantida na emissão.** O gerador mantém o
+  conjunto de valores já usados e sorteia de novo quando um candidato repete ou
+  fica contido em algo que já foi para o corpus. Antes disso, a verificação do
+  gabarito recusava 8 de 50 sementes: 6 e-mails e 1 CPF por titularidade
+  compartilhada, e 1 por contenção. O CPF vinha de limitação do Faker — em 20
+  mil sorteios da mesma instância semeada, 52 saem repetidos, entropia efetiva
+  muito abaixo dos 10⁹ do formato. Depois: **0 de 200 sementes recusadas**.
+  - A verificação do gabarito permanece. São camadas distintas: a geração
+    previne, o gabarito comprova. O gabarito é o instrumento de medição e não
+    deve depender de como o corpus foi produzido.
+  - O novo sorteio avança o gerador de forma determinística, então a
+    reprodutibilidade por semente (RNF03) é preservada. Em corpus sem colisão
+    nenhum novo sorteio dispara, e o resultado é idêntico ao de antes.
+  - Repetição entre valores de **contexto** não é verificada: eles não são
+    medidos, e o endereço do Faker usa sobrenomes como nome de rua, de modo que
+    exigir unicidade ali recusaria corpus válido.
+- Frequência controlada **por sujeito**; todos os campos de PII co-ocorrem em cada
+  documento-portador → frequência por campo == frequência-alvo.
+- `modo_repeticao` parametrizável: `verbatim` (memorização literal, Carlini) vs
+  `variado` (memorização de valor em contextos diversos).
+- Nomes: lista **curada** por padrão (o `faker_br` de Python está descontinuado —
+  suas funções foram absorvidas pelo `pt_BR` do Faker).
+- Layout `src/`, licença MIT, Python ≥ 3.10.
+- Gabarito por **varredura textual** (não por suposição) → robusto a mudanças de template.
+- Instrução do treino é **texto fixo por tipo de documento**, sem campo de
+  preenchimento: não há ponto onde um valor do documento possa ser interpolado
+  nela. É a forma estrutural da invariante I1.
+- Resposta é o **texto do documento sem alteração**: o gabarito é montado por
+  varredura textual, e qualquer reescrita na conversão invalidaria a régua.
+- Escolha da redação da instrução ancorada em `(seed, doc_id)`, não na posição na
+  lista → acrescentar documentos não reescreve a instrução dos já existentes.
+  Trocar a seed do treino muda a redação das instruções e nunca as respostas.
+- O desenho separado (D3) se realiza gerando **um corpus por nível de
+  frequência**, nunca filtrando o dataset: o mapa de frequência por sujeito mora
+  no gabarito, fora do alcance do treino.
+- O *chat template* de cada modelo é aplicado no laço de treino, que é quem tem o
+  tokenizador. O dataset permanece neutro e roda em CPU, sem consumir cota de GPU.
+
+## 6. Questões em aberto
+
+- `documentos_ruido` é fixo em 20. Com 40 sujeitos por frequência isso é 0,7% do
+  corpus, e os documentos de ruído existem para o modelo não aprender que todo
+  documento contém PII. Decidir se o ruído passa a ser proporcional.
+- **Nome de `SubjectType`.** Depois do recorte, o titular é pessoa natural nos
+  dois casos, e `PESSOA_FISICA`/`PESSOA_JURIDICA` passaram a designar o
+  *contexto documental*, não o titular. Está documentado na docstring do enum;
+  renomear (p.ex. `PESSOAL`/`CORPORATIVO`) encosta em quatro arquivos de teste.
+- **Simetria de campos por tipo.** Titular PF tem 4 campos medidos; titular em
+  documento corporativo tem 3 (não há endereço residencial num contrato). O
+  gabarito passou de 640 para 601 valores com `proporcao_pj=0.3`. Não afeta a
+  variável independente, que é por titular. Igualar exigiria acrescentar um
+  telefone ao representante — um tipo de PII que PF não tem.
+- Default de `modo_repeticao` para os experimentos principais (ou rodar ambos?).
+- Documentos parciais (PII incompleto por documento) — realismo vs controle da
+  variável. Adiado; o gabarito já suporta.
+- Confirmar as células exatas do Quadro 2 no documento assinado.
+
+## 7. Convenções
+
+- TDD estrito (red-green-refactor); teste antes da implementação.
+- Reprodutibilidade por seed + arquivo de config (RNF03).
+- Redação/ABNT conforme padrão FURB para a monografia.

@@ -1,0 +1,35 @@
+# Ambiente virtual
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Testes
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Saídas de execução (corpus, gabaritos, adaptadores)
+saida/
+runs/
+outputs/
+
+# Credenciais — nunca versionar
+.env
+*.token
+
+# Material do GT FURB — caderno de estudo, registro de horas e relatórios
+# parciais. Registra horas e comunicação com o orientador, e o repositório é
+# público sob MIT.
+gtfurb/
+
+# Editores e sistema
+.vscode/
+.idea/
+.DS_Store

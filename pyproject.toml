@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "farol"
+version = "0.1.0"
+description = "Framework de Análise de Risco, Observação e Leakage em LLMs — auditoria de vazamento de dados pessoais (PII) em LLMs sob a perspectiva da LGPD"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Mayara Cardoso Simões" }]
+keywords = ["llm", "pii", "lgpd", "privacy", "fine-tuning", "memorization", "auditoria"]
+dependencies = ["faker>=20.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

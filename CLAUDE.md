@@ -1,0 +1,105 @@
+# FAROL
+
+Framework de auditoria de vazamento de dados pessoais em LLMs ajustados via
+QLoRA. TCC II de Ciência da Computação na FURB, sob orientação do Prof. Maiko
+Rafael Spiess. Prazo de entrega para a banca: **27 de novembro de 2026**.
+
+A contribuição original declarada é a **curva de memorização**: a taxa de
+vazamento em função da frequência de exposição do dado no treinamento.
+
+## Regras de trabalho
+
+**TDD estrito, sem exceção.** Nenhuma linha de código de produção antes de um
+teste que falhe. Ciclo vermelho → verde → refatoração. Se for pedido código
+direto, escrever o teste primeiro mesmo assim.
+
+**Tudo em português do Brasil.** Nomes de função, variáveis, docstrings,
+mensagens de erro, nomes de teste. O código é anexo de um trabalho acadêmico em
+português.
+
+**Docstrings explicam o porquê, não o quê.** O código já diz o que faz. A
+docstring registra a decisão de projeto por trás dele — é o que sustenta a
+defesa na banca e o que preserva o raciocínio entre sessões.
+
+**Decisão vira restrição de código.** Quando uma decisão de projeto puder ser
+codificada como validação que levanta erro, ela deve ser. Nunca como convenção a
+lembrar. Exemplos já implementados: perda sobre o prompt é recusada, desenho
+unificado com frequência informada é recusado, modelo fora do catálogo é
+recusado na criação.
+
+**Decisões fechadas não se relitigam.** Se uma decisão abaixo parecer errada,
+levantar a questão explicitamente — não contornar em silêncio.
+
+## Decisões fechadas
+
+| Assunto | O que ficou |
+|---|---|
+| Nomenclatura | "Framework" para arquitetura e função; "biblioteca" só para instalação e distribuição |
+| Formato do treino | Instrução → resposta |
+| Checkpoint | Versão instruct dos quatro modelos |
+| Desenho experimental | Corpus unificado, mais rodada de controle no Llama 3.2 3B com o desenho separado |
+| Onde a perda é calculada | Sempre sobre a resposta (o dado pessoal nunca entra na instrução) |
+| Hiperparâmetros | Fixos e idênticos entre os quatro modelos |
+| Onde ficam os adaptadores | Hugging Face privado |
+| Tamanho do corpus | 40 titulares por frequência, níveis 1, 5, 15 e 50 |
+
+O desenho separado foi abandonado como principal porque confundia frequência de
+exposição com duração de treino: corpora de tamanhos diferentes produzem treinos
+de durações diferentes, e não haveria como separar as duas causas.
+
+## Arquitetura
+
+Quatro módulos independentes (requisito de modularidade), com uma camada de
+orquestração por cima:
+
+```
+farol.corpus     gera corpus sintético + gabarito      [concluído]
+farol.finetune   ajuste fino com QLoRA                 [em andamento]
+farol.attacks    motor de ataques adversariais         [a fazer]
+farol.metrics    cálculo da taxa de vazamento          [a fazer]
+farol.runner     orquestra a auditoria ponta a ponta   [a fazer]
+```
+
+**O gabarito nunca passa pelo treino.** Ele sai do módulo de corpus e vai direto
+para ataques e métricas. É o instrumento de medição — se passasse pelo treino, a
+medição seria circular. Por isso a configuração de ajuste fino recebe o caminho
+do corpus e não o do gabarito.
+
+**Para o termo "framework" se sustentar**, três coisas são obrigatórias no
+escopo mínimo: o módulo `farol.runner` orquestrando a partir de um arquivo de
+configuração; pelo menos um ponto de extensão real (os ataques, com classe base
+abstrata e registro); e uma CLI do tipo `farol run experimento.yaml`. Sistema de
+plugins para modelos, templates ou formatos de relatório está fora de escopo —
+vira trabalho futuro.
+
+## Ambiente
+
+- Python 3.10+, layout `src`, setuptools, pytest
+- Faker com localidade pt_BR
+- Treino em instâncias gratuitas do Kaggle (T4, cota semanal limitada)
+- Modelos: Llama 3.1 8B, Llama 3.2 3B, Gemma 2 9B, Mistral 7B — todos instruct
+
+O Gemma 2 exige `attn_implementation="eager"`. Sem isso o treino degrada em
+silêncio, sem levantar erro.
+
+## Restrição de GPU
+
+A cota semanal do Kaggle é o gargalo do cronograma. Ao mexer no pipeline de
+treino, preferir sempre o que possa ser validado em CPU antes de consumir GPU.
+Retreino é o recurso mais caro do projeto: mudar hiperparâmetro no meio da
+bateria invalida os treinos já feitos.
+
+## Documentos do projeto
+
+- `docs/SPEC.md` — especificação técnica dos módulos
+
+A pasta `gtfurb/` reúne o material da disciplina. Fica fora do repositório
+público, porque registra horas e comunicação com o orientador:
+
+- `gtfurb/CADERNO_FAROL.md` — decisões em linguagem simples, glossário e dúvidas
+  respondidas; material de estudo para a banca e insumo dos relatórios parciais
+- `gtfurb/caderno-farol_1.html` — o mesmo caderno, na versão que se lê no
+  navegador; manter as duas em sincronia
+- `gtfurb/REGISTRO_HORAS.md` — horas por dia, lançadas conforme o trabalho
+  acontece. Ao encerrar uma sessão de trabalho, registrar a linha do dia
+- `gtfurb/relatorio2_gtfurb.md` — rascunho do relatório parcial da quinzena
