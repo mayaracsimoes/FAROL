@@ -68,18 +68,30 @@ implementado sob TDD estrito, com **72 testes passando**:
 Invariante garantida por teste: `total_ocorrencias == frequencia_alvo` para cada
 valor de PII (a frequência é a variável independente controlada — RF02↔RF03).
 
-A etapa (c) está em andamento. O módulo `farol.finetune` tem **45 testes
-passando** (total do projeto: **117**):
+A etapa (c) está em andamento. O módulo `farol.finetune` tem **82 testes
+passando** (total do projeto: **154**):
 
 - `catalog` — os quatro modelos base, com repo_id e exigências específicas (D2)
 - `config` — configuração de uma execução, com as decisões D3/D4/D5 codificadas
   como validação, e assinatura de hiperparâmetros para verificar a homogeneidade
   da bateria
-- `dataset` — adaptador do corpus para pares instrução→resposta (c2, D1/D4)
+- `dataset` — adaptador do corpus para pares instrução→resposta (c2, D1/D4),
+  com a I1 verificável em tempo de execução
+- `manifest` — registro de cada execução (config, corpus, ambiente, resultado) e
+  as duas verificações da bateria: homogeneidade dos hiperparâmetros (D5) e
+  mesmo corpus entre as execuções unificadas
+- `preparo` — chat template por família e máscara de perda restrita à resposta
+  (D4), com o tokenizador injetado. Verifica o alinhamento entre prompt e texto
+  completo, em vez de supô-lo: tokenizador que junta a fronteira produziria
+  máscara deslocada e perda incidindo sobre a instrução, sem erro nenhum
 
-Invariante garantida por teste (I1): nenhum valor de PII do corpus aparece do
-lado da instrução. Conferida também em escala real (2.860 documentos, 601
-valores de PII), junto com `resposta == texto do documento` byte a byte.
+Invariante I1 garantida em três camadas: por construção (a instrução é texto
+fixo, sem ponto de interpolação), por verificação chamável em tempo de execução
+(`verificar_instrucoes_do_catalogo`, que não depende do gabarito e por isso o
+laço de treino pode chamar) e por varredura contra os valores do gabarito
+(`verificar_ausencia_de_pii`, para a auditoria do corpus). Conferida também em
+escala real (2.860 documentos, 601 valores de PII), junto com
+`resposta == texto do documento` byte a byte.
 
 ---
 
@@ -102,9 +114,15 @@ Depende de: (b) concluída.
 - **c3. Configuração QLoRA.** Definir quantização 4-bit e hiperparâmetros LoRA
   (rank, alpha, dropout). *Pronto quando:* config versionada e reproduzível por seed.
 - **c4. Loop de treino + checkpoints.** Treinar e salvar checkpoint por par
-  (modelo × frequência). *Pronto quando:* checkpoints das 16 configurações persistidos.
-- **c5. Monitoramento.** Registrar perda/curvas de treino. *Pronto quando:* métricas
-  de cada run acessíveis.
+  (modelo × frequência). A parte que não exige GPU está pronta em
+  `farol.finetune.preparo` (chat template + máscara de perda, 14 testes);
+  falta o laço em si, com carga em 4-bit e adaptador LoRA. *Pronto quando:*
+  checkpoints das 16 configurações persistidos.
+- **c5. Monitoramento.** ✅ **parcial** — `farol.finetune.manifest` registra
+  configuração, corpus (com impressão SHA-256), ambiente, tempos e resultado de
+  cada execução, e verifica a bateria (D5 e mesmo corpus no desenho unificado).
+  Falta a curva de perda ao longo do treino, que depende do laço. *Pronto
+  quando:* métricas de cada run acessíveis.
 - **c6. Execução das 16 configurações.** 4 modelos × 4 frequências. *Pronto quando:*
   todos os checkpoints existem e estão catalogados.
 

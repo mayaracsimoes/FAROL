@@ -93,13 +93,16 @@ bateria invalida os treinos já feitos.
 
 - `docs/SPEC.md` — especificação técnica dos módulos
 
-A pasta `gtfurb/` reúne o material da disciplina. Fica fora do repositório
-público, porque registra horas e comunicação com o orientador:
+O material da disciplina mora **fora do repositório**, porque registra horas e
+comunicação com o orientador e o repositório é público sob MIT. Ele fica um
+nível acima, na pasta do TCC (`C:\Users\SANCES_502\TCC`), que tem este
+repositório em `06-codigo/`:
 
-- `gtfurb/CADERNO_FAROL.md` — decisões em linguagem simples, glossário e dúvidas
-  respondidas; material de estudo para a banca e insumo dos relatórios parciais
-- `gtfurb/caderno-farol_1.html` — o mesmo caderno, na versão que se lê no
-  navegador; manter as duas em sincronia
-- `gtfurb/REGISTRO_HORAS.md` — horas por dia, lançadas conforme o trabalho
-  acontece. Ao encerrar uma sessão de trabalho, registrar a linha do dia
-- `gtfurb/relatorio2_gtfurb.md` — rascunho do relatório parcial da quinzena
+- `02-documentacao/CADERNO_FAROL.md` — decisões em linguagem simples, glossário
+  e dúvidas respondidas; material de estudo para a banca e insumo dos relatórios
+- `02-documentacao/caderno-farol_1.html` — o mesmo caderno, na versão que se lê
+  no navegador; manter as duas em sincronia
+- `04-relatorios-gtfurb/REGISTRO_HORAS.md` — horas por dia, lançadas conforme o
+  trabalho acontece. Ao encerrar uma sessão, registrar a linha do dia
+- `04-relatorios-gtfurb/` — relatórios parciais quinzenais do GT FURB
+- `05-relatorios-orientador/` — relatórios de andamento enviados ao orientador

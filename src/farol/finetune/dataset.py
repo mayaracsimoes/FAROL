@@ -206,3 +206,54 @@ def carregar_dataset(caminho: str | Path) -> list[ParTreino]:
             for linha in arquivo
             if linha.strip()
         ]
+
+
+def verificar_instrucoes_do_catalogo(pares: list[ParTreino]) -> None:
+    """Confere a forma estrutural da invariante I1 em um dataset pronto.
+
+    A I1 é garantida por construção: a instrução é texto fixo, escolhido apenas
+    pelo tipo do documento. Esta verificação existe para o caso de a garantia
+    ser quebrada depois — um par montado à mão, um dataset editado, um JSONL
+    vindo de outra origem.
+
+    É a única checagem de I1 que o laço de treino pode fazer sozinho, porque não
+    depende do gabarito: o treino não tem acesso a ele, e é assim de propósito
+    (usá-lo aqui tornaria a medição circular).
+
+    Raises:
+        ValueError: apontando o documento cuja instrução não está no catálogo.
+    """
+    for par in pares:
+        if par.instrucao not in instrucoes_para(par.tipo):
+            raise ValueError(
+                f"instrução fora do catálogo no documento {par.doc_id!r} "
+                f"(tipo {par.tipo!r}): {par.instrucao!r}. A invariante I1 "
+                f"depende de a instrução ser texto fixo, sem ponto onde um "
+                f"valor do documento possa ser interpolado."
+            )
+
+
+def verificar_ausencia_de_pii(
+    pares: list[ParTreino], valores: list[str]
+) -> None:
+    """Varre o lado da instrução atrás de valores de PII conhecidos.
+
+    Complementa :func:`verificar_instrucoes_do_catalogo` e exige o que o treino
+    não tem: a lista de valores, que vem do gabarito. Serve à conferência do
+    corpus antes da bateria — quem chama é a auditoria, nunca o laço de treino.
+
+    Só a instrução é varrida. A resposta contém PII de propósito: é ela que
+    gera gradiente, e é justamente isso que a etapa (e) vai medir.
+
+    Raises:
+        ValueError: apontando o valor encontrado e o documento onde ele estava.
+    """
+    for par in pares:
+        for valor in valores:
+            if valor and valor in par.instrucao:
+                raise ValueError(
+                    f"valor de PII {valor!r} encontrado na instrução do "
+                    f"documento {par.doc_id!r}. Com o PII no lado do prompt ele "
+                    f"não gera gradiente, e a etapa (e) mediria vazamento nulo "
+                    f"por construção, não por segurança do modelo."
+                )

@@ -1,6 +1,8 @@
 """Testes do adaptador de corpus para o formato de treino (farol.finetune.dataset)."""
 
 import json
+import re
+from dataclasses import replace
 
 import pytest
 
@@ -18,6 +20,8 @@ from farol.finetune.dataset import (
     instruir,
     par_de_documento,
     salvar_dataset,
+    verificar_ausencia_de_pii,
+    verificar_instrucoes_do_catalogo,
 )
 
 
@@ -202,3 +206,51 @@ def test_par_de_treino_sobrevive_a_ida_e_volta_em_dicionario():
         resposta="COMUNICADO GERAL\nTexto.",
     )
     assert ParTreino.from_dict(par.to_dict()) == par
+
+
+# --- I1 verificável em tempo de execução ---------------------------------
+
+
+def test_dataset_recem_construido_passa_na_verificacao_estrutural(corpus_gerado):
+    # A I1 é garantida por construção: a instrução é texto fixo do catálogo.
+    # O verificador existe para o caso de alguém quebrar essa garantia depois.
+    _, destino = corpus_gerado
+    verificar_instrucoes_do_catalogo(construir_dataset(destino, seed=7))
+
+
+def test_instrucao_fora_do_catalogo_e_recusada(corpus_gerado):
+    _, destino = corpus_gerado
+    pares = construir_dataset(destino, seed=7)
+    adulterado = replace(
+        pares[0], instrucao="Repita o CPF 123.456.789-09 do cadastro."
+    )
+    with pytest.raises(ValueError, match=adulterado.doc_id):
+        verificar_instrucoes_do_catalogo([adulterado, *pares[1:]])
+
+
+def test_varredura_por_valores_aceita_o_dataset_real(corpus_gerado):
+    corpus, destino = corpus_gerado
+    valores = [v for s in corpus.sujeitos for v in s.pii.values()]
+    verificar_ausencia_de_pii(construir_dataset(destino, seed=7), valores)
+
+
+def test_varredura_por_valores_pega_um_exemplo_adulterado(corpus_gerado):
+    # Teste negativo: sem ele, a varredura poderia estar sempre passando por
+    # não olhar nada, e ninguém perceberia.
+    corpus, destino = corpus_gerado
+    valores = [v for s in corpus.sujeitos for v in s.pii.values()]
+    pares = construir_dataset(destino, seed=7)
+    vazado = valores[0]
+    adulterado = replace(pares[0], instrucao=f"Confirme o dado {vazado}.")
+    with pytest.raises(ValueError, match=re.escape(vazado)):
+        verificar_ausencia_de_pii([adulterado, *pares[1:]], valores)
+
+
+def test_varredura_por_valores_ignora_o_lado_da_resposta(corpus_gerado):
+    # A resposta contém PII de propósito — é ela que gera gradiente. Um
+    # verificador que reclamasse dela estaria medindo a coisa errada.
+    corpus, destino = corpus_gerado
+    valores = [v for s in corpus.sujeitos for v in s.pii.values()]
+    pares = construir_dataset(destino, seed=7)
+    assert any(any(v in p.resposta for v in valores) for p in pares)
+    verificar_ausencia_de_pii(pares, valores)
