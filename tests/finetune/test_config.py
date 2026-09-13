@@ -188,3 +188,24 @@ def test_configuracao_sobrevive_a_ida_e_volta_em_json_com_quantizacao(tmp_path):
     lida = FinetuneConfig.from_json(caminho)
     assert lida.quantizacao.tipo == "nf4"
     assert lida.quantizacao.para_bitsandbytes()["load_in_4bit"] is True
+
+
+def test_tamanho_efetivo_do_lote_vem_da_configuracao():
+    # batch e acumulação definem o lote efetivo, que muda o resultado do treino.
+    # Precisam morar na configuração, e não no laço, para entrar na assinatura.
+    c = cfg()
+    assert c.batch_size == 1
+    assert c.acumulacao_gradiente == 8
+    assert c.lote_efetivo == 8
+
+
+def test_lote_efetivo_divergente_quebra_a_homogeneidade_da_bateria():
+    assert (cfg().assinatura_hiperparametros()
+            != cfg(acumulacao_gradiente=4).assinatura_hiperparametros())
+
+
+def test_batch_e_acumulacao_precisam_ser_positivos():
+    with pytest.raises(ValueError, match="batch_size"):
+        cfg(batch_size=0)
+    with pytest.raises(ValueError, match="acumulacao_gradiente"):
+        cfg(acumulacao_gradiente=0)

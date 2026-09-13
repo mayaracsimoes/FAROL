@@ -116,11 +116,12 @@ Depende de: (b) concluída.
   `LoRAConfig` (r=16, alpha=32, dropout=0,05). A quantização entra na assinatura
   de hiperparâmetros, então divergência entre modelos é recusada. Configurações
   da bateria versionadas em `experimentos/`.
-- **c4. Loop de treino + checkpoints.** Treinar e salvar checkpoint por par
-  (modelo × frequência). A parte que não exige GPU está pronta em
-  `farol.finetune.preparo` (chat template + máscara de perda, 14 testes);
-  falta o laço em si, com carga em 4-bit e adaptador LoRA. *Pronto quando:*
-  checkpoints das 16 configurações persistidos.
+- **c4. Loop de treino + checkpoints.** ✅ **escrito, falta executar** —
+  `farol.finetune.trainer` monta os argumentos de carga, adaptador e treino, o
+  collator com máscara de perda sobre o preenchimento, e orquestra a execução
+  com registro no manifesto. O treinador entra por injeção: nos testes é um
+  substituto, no Kaggle é `treinador_transformers`. Ponto de entrada em
+  `examples/treinar.py`. *Pronto quando:* checkpoints persistidos.
 - **c5. Monitoramento.** ✅ **parcial** — `farol.finetune.manifest` registra
   configuração, corpus (com impressão SHA-256), ambiente, tempos e resultado de
   cada execução, e verifica a bateria (D5 e mesmo corpus no desenho unificado).

@@ -129,6 +129,9 @@ class FinetuneConfig:
             memorização, por isso fixada entre os modelos.
         learning_rate: taxa de aprendizado.
         max_seq_length: comprimento máximo da amostra, em tokens.
+        batch_size: exemplos por passo. Fica em 1 porque a bateria roda em T4
+            de 16 GB, e o tamanho efetivo é obtido pela acumulação.
+        acumulacao_gradiente: passos acumulados antes de atualizar os pesos.
         lora: hiperparâmetros do adaptador.
         quantizacao: quantização do modelo base (QLoRA).
         loss_sobre: lado da amostra em que a perda é calculada (invariante I1).
@@ -142,6 +145,8 @@ class FinetuneConfig:
     epocas: int = 3
     learning_rate: float = 2e-4
     max_seq_length: int = 1024
+    batch_size: int = 1
+    acumulacao_gradiente: int = 8
     lora: LoRAConfig = field(default_factory=LoRAConfig)
     quantizacao: QuantizacaoConfig = field(default_factory=QuantizacaoConfig)
     loss_sobre: str = _LOSS_SOBRE
@@ -187,6 +192,22 @@ class FinetuneConfig:
             raise ValueError("learning_rate deve ser positivo")
         if self.max_seq_length <= 0:
             raise ValueError("max_seq_length deve ser positivo")
+        if self.batch_size <= 0:
+            raise ValueError(f"batch_size deve ser positivo, recebido: {self.batch_size}")
+        if self.acumulacao_gradiente <= 0:
+            raise ValueError(
+                f"acumulacao_gradiente deve ser positivo, recebido: "
+                f"{self.acumulacao_gradiente}"
+            )
+
+    @property
+    def lote_efetivo(self) -> int:
+        """Exemplos que entram em cada atualização de pesos.
+
+        É o número que de fato influencia o treino; o batch isolado só diz
+        quanto cabe na memória da GPU.
+        """
+        return self.batch_size * self.acumulacao_gradiente
 
     @property
     def modelo_base(self) -> ModeloBase:
@@ -209,6 +230,7 @@ class FinetuneConfig:
             "epocas": self.epocas,
             "learning_rate": self.learning_rate,
             "max_seq_length": self.max_seq_length,
+            "lote_efetivo": self.lote_efetivo,
             "loss_sobre": self.loss_sobre,
             "lora": asdict(self.lora),
             "quantizacao": asdict(self.quantizacao),
