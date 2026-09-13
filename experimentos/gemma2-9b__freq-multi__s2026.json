@@ -1,0 +1,23 @@
+{
+  "modelo_id": "gemma2-9b",
+  "corpus_dir": "saida\\corpus-unificado",
+  "seed": 2026,
+  "desenho": "unificado",
+  "frequencia": null,
+  "epocas": 3,
+  "learning_rate": 0.0002,
+  "max_seq_length": 1024,
+  "lora": {
+    "r": 16,
+    "alpha": 32,
+    "dropout": 0.05,
+    "target_modules": "all-linear"
+  },
+  "quantizacao": {
+    "bits": 4,
+    "tipo": "nf4",
+    "dupla_quantizacao": true,
+    "dtype_computacao": "float16"
+  },
+  "loss_sobre": "resposta"
+}

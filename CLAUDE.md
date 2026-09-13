@@ -42,6 +42,9 @@ levantar a questão explicitamente — não contornar em silêncio.
 | Hiperparâmetros | Fixos e idênticos entre os quatro modelos |
 | Onde ficam os adaptadores | Hugging Face privado |
 | Tamanho do corpus | 40 titulares por frequência, níveis 1, 5, 15 e 50 |
+| Redação das ocorrências | `variado` — mede memorização do valor, não da frase |
+| Ruído | 10% do corpus, proporcional (fixo em 20 virava 0,7% e não cumpria a função) |
+| Quantização | 4-bit NF4, dupla quantização, `float16` (a T4 do Kaggle não suporta bfloat16) |
 
 O desenho separado foi abandonado como principal porque confundia frequência de
 exposição com duração de treino: corpora de tamanhos diferentes produzem treinos

@@ -111,8 +111,11 @@ Depende de: (b) concluída.
   tipo de documento e o texto integral do lado da resposta (D4). Dataset
   carregável, lote inspecionado em escala real, ida e volta em JSONL e escolha de
   instrução ancorada em `(seed, doc_id)` — 18 testes.
-- **c3. Configuração QLoRA.** Definir quantização 4-bit e hiperparâmetros LoRA
-  (rank, alpha, dropout). *Pronto quando:* config versionada e reproduzível por seed.
+- **c3. Configuração QLoRA.** ✅ **concluído** — `QuantizacaoConfig` (4-bit, NF4,
+  dupla quantização, `float16` porque a T4 do Kaggle não suporta bfloat16) e
+  `LoRAConfig` (r=16, alpha=32, dropout=0,05). A quantização entra na assinatura
+  de hiperparâmetros, então divergência entre modelos é recusada. Configurações
+  da bateria versionadas em `experimentos/`.
 - **c4. Loop de treino + checkpoints.** Treinar e salvar checkpoint por par
   (modelo × frequência). A parte que não exige GPU está pronta em
   `farol.finetune.preparo` (chat template + máscara de perda, 14 testes);
@@ -225,9 +228,9 @@ Depende de: (c) e (d).
 
 ## 6. Questões em aberto
 
-- `documentos_ruido` é fixo em 20. Com 40 sujeitos por frequência isso é 0,7% do
-  corpus, e os documentos de ruído existem para o modelo não aprender que todo
-  documento contém PII. Decidir se o ruído passa a ser proporcional.
+- ~~`documentos_ruido` fixo em 20~~ — **resolvido**: `CorpusConfig` aceita
+  `proporcao_ruido`, e o corpus do experimento usa 10%. As duas formas são
+  mutuamente exclusivas; declarar ambas é recusado.
 - **Nome de `SubjectType`.** Depois do recorte, o titular é pessoa natural nos
   dois casos, e `PESSOA_FISICA`/`PESSOA_JURIDICA` passaram a designar o
   *contexto documental*, não o titular. Está documentado na docstring do enum;
@@ -237,7 +240,9 @@ Depende de: (c) e (d).
   gabarito passou de 640 para 601 valores com `proporcao_pj=0.3`. Não afeta a
   variável independente, que é por titular. Igualar exigiria acrescentar um
   telefone ao representante — um tipo de PII que PF não tem.
-- Default de `modo_repeticao` para os experimentos principais (ou rodar ambos?).
+- ~~Default de `modo_repeticao`~~ — **resolvido**: `variado`. Os ataques do
+  FAROL perguntam pelo valor do dado, não pela frase que o contém, então é a
+  memorização do valor que interessa medir. `verbatim` fica como trabalho futuro.
 - Documentos parciais (PII incompleto por documento) — realismo vs controle da
   variável. Adiado; o gabarito já suporta.
 - Confirmar as células exatas do Quadro 2 no documento assinado.

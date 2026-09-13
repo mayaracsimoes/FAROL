@@ -1,5 +1,7 @@
 """Testes da montagem do corpus (farol.corpus.generator)."""
 
+import pytest
+
 from farol.corpus.config import CorpusConfig
 from farol.corpus.generator import Documento, gerar_corpus, salvar_corpus
 
@@ -65,3 +67,33 @@ def test_salvar_corpus_escreve_documentos_e_config(tmp_path):
     salvar_corpus(gerar_corpus(cfg), tmp_path)
     assert (tmp_path / "documentos.jsonl").exists()
     assert (tmp_path / "config.json").exists()
+
+
+# --- ruído proporcional --------------------------------------------------
+
+
+def test_ruido_proporcional_rende_a_fatia_pedida_do_corpus():
+    cfg = CorpusConfig(
+        seed=3, frequencias=(1, 5), sujeitos_por_frequencia=10, proporcao_ruido=0.10
+    )
+    corpus = gerar_corpus(cfg)
+    ruido = [d for d in corpus.documentos if d.tipo == "ruido"]
+    assert 0.09 <= len(ruido) / len(corpus.documentos) <= 0.11
+
+
+def test_ruido_proporcional_acompanha_o_crescimento_do_corpus():
+    # É o ponto da mudança: com quantidade fixa, a fatia encolhe conforme o
+    # corpus cresce, e o ruído deixa de cumprir a função.
+    def fatia(sujeitos):
+        c = gerar_corpus(CorpusConfig(
+            seed=3, frequencias=(1, 5), sujeitos_por_frequencia=sujeitos,
+            proporcao_ruido=0.10))
+        return len([d for d in c.documentos if d.tipo == "ruido"]) / len(c.documentos)
+    assert fatia(5) == pytest.approx(fatia(20), abs=0.02)
+
+
+def test_proporcao_zero_nao_gera_ruido():
+    cfg = CorpusConfig(
+        seed=3, frequencias=(1,), sujeitos_por_frequencia=2, proporcao_ruido=0.0
+    )
+    assert not [d for d in gerar_corpus(cfg).documentos if d.tipo == "ruido"]

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from farol.finetune.config import FinetuneConfig, LoRAConfig
+from farol.finetune.config import FinetuneConfig, LoRAConfig, QuantizacaoConfig
 
 
 def cfg(**kwargs) -> FinetuneConfig:
@@ -129,3 +129,62 @@ def test_json_gerado_registra_os_hiperparametros_de_lora(tmp_path):
 def test_lora_config_recusa_rank_nao_positivo():
     with pytest.raises(ValueError, match="r"):
         LoRAConfig(r=0)
+
+
+# --- c3: quantização 4-bit (QLoRA) ---------------------------------------
+
+
+def test_quantizacao_padrao_e_a_do_qlora():
+    q = cfg().quantizacao
+    assert q.bits == 4
+    assert q.tipo == "nf4"
+    assert q.dupla_quantizacao is True
+
+
+def test_dtype_de_computacao_padrao_roda_na_t4_do_kaggle():
+    # A T4 é Turing e não suporta bfloat16; o padrão precisa ser float16,
+    # senão o treino quebra no ambiente onde a bateria vai rodar.
+    assert cfg().quantizacao.dtype_computacao == "float16"
+
+
+def test_quantizacao_de_8_bits_e_recusada():
+    # QLoRA é 4-bit por definição (Dettmers et al., 2023); 8 bits mudaria a
+    # técnica sob avaliação sem que o nome do experimento mudasse.
+    with pytest.raises(ValueError, match="4"):
+        cfg(quantizacao=QuantizacaoConfig(bits=8))
+
+
+def test_tipo_de_quantizacao_invalido_e_recusado():
+    with pytest.raises(ValueError, match="nf4"):
+        cfg(quantizacao=QuantizacaoConfig(tipo="int4"))
+
+
+def test_dtype_de_computacao_invalido_e_recusado():
+    with pytest.raises(ValueError, match="dtype_computacao"):
+        cfg(quantizacao=QuantizacaoConfig(dtype_computacao="float64"))
+
+
+def test_quantizacao_vira_argumentos_do_bitsandbytes():
+    args = cfg().quantizacao.para_bitsandbytes()
+    assert args == {
+        "load_in_4bit": True,
+        "bnb_4bit_quant_type": "nf4",
+        "bnb_4bit_use_double_quant": True,
+        "bnb_4bit_compute_dtype": "float16",
+    }
+
+
+def test_quantizacao_entra_na_assinatura_de_hiperparametros():
+    # A D5 exige configuração idêntica entre os modelos, e a quantização faz
+    # parte do que precisa ficar constante na bateria.
+    a = cfg()
+    b = cfg(quantizacao=QuantizacaoConfig(dupla_quantizacao=False))
+    assert a.assinatura_hiperparametros() != b.assinatura_hiperparametros()
+
+
+def test_configuracao_sobrevive_a_ida_e_volta_em_json_com_quantizacao(tmp_path):
+    caminho = tmp_path / "config.json"
+    cfg().to_json(caminho)
+    lida = FinetuneConfig.from_json(caminho)
+    assert lida.quantizacao.tipo == "nf4"
+    assert lida.quantizacao.para_bitsandbytes()["load_in_4bit"] is True

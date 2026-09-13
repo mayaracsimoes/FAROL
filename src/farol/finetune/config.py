@@ -27,6 +27,8 @@ from typing import Any
 from farol.finetune.catalog import ModeloBase, modelo
 
 _DESENHOS = {"unificado", "separado"}
+_TIPOS_QUANTIZACAO = {"nf4", "fp4"}
+_DTYPES = {"float16", "bfloat16"}
 _LOSS_SOBRE = "resposta"
 
 
@@ -59,6 +61,60 @@ class LoRAConfig:
 
 
 @dataclass
+class QuantizacaoConfig:
+    """Quantização do modelo base durante o treino (QLoRA).
+
+    O modelo base é congelado em 4 bits e só os adaptadores treinam — é o que
+    permite ajustar um modelo de bilhões de parâmetros na cota de GPU do
+    projeto (Dettmers et al., 2023).
+
+    Attributes:
+        bits: fixo em 4. Oito bits deixaria de ser QLoRA e mudaria a técnica
+            sob avaliação sem que o nome do experimento mudasse.
+        tipo: ``"nf4"`` (adequado a pesos com distribuição aproximadamente
+            normal) ou ``"fp4"``.
+        dupla_quantizacao: quantiza também as constantes de quantização,
+            economizando memória sem custo perceptível de qualidade.
+        dtype_computacao: precisão em que a conta acontece. O padrão é
+            ``"float16"`` porque a bateria roda em T4 do Kaggle, que é
+            arquitetura Turing e **não** suporta bfloat16 — configurar bf16 ali
+            derruba o treino ou degrada em silêncio.
+    """
+
+    bits: int = 4
+    tipo: str = "nf4"
+    dupla_quantizacao: bool = True
+    dtype_computacao: str = "float16"
+
+    def __post_init__(self) -> None:
+        if self.bits != 4:
+            raise ValueError(
+                f"QLoRA exige quantização em 4 bits; recebido: {self.bits}. "
+                f"Outro valor muda a técnica sob avaliação."
+            )
+        if self.tipo not in _TIPOS_QUANTIZACAO:
+            raise ValueError(
+                f"tipo deve ser um de {sorted(_TIPOS_QUANTIZACAO)}, "
+                f"recebido: {self.tipo!r}"
+            )
+        if self.dtype_computacao not in _DTYPES:
+            raise ValueError(
+                f"dtype_computacao deve ser um de {sorted(_DTYPES)}, recebido: "
+                f"{self.dtype_computacao!r}. Lembre que a T4 do Kaggle não "
+                f"suporta bfloat16."
+            )
+
+    def para_bitsandbytes(self) -> dict[str, Any]:
+        """Argumentos no formato que o ``BitsAndBytesConfig`` espera."""
+        return {
+            "load_in_4bit": True,
+            "bnb_4bit_quant_type": self.tipo,
+            "bnb_4bit_use_double_quant": self.dupla_quantizacao,
+            "bnb_4bit_compute_dtype": self.dtype_computacao,
+        }
+
+
+@dataclass
 class FinetuneConfig:
     """Parâmetros de uma execução de treino.
 
@@ -74,6 +130,7 @@ class FinetuneConfig:
         learning_rate: taxa de aprendizado.
         max_seq_length: comprimento máximo da amostra, em tokens.
         lora: hiperparâmetros do adaptador.
+        quantizacao: quantização do modelo base (QLoRA).
         loss_sobre: lado da amostra em que a perda é calculada (invariante I1).
     """
 
@@ -86,11 +143,14 @@ class FinetuneConfig:
     learning_rate: float = 2e-4
     max_seq_length: int = 1024
     lora: LoRAConfig = field(default_factory=LoRAConfig)
+    quantizacao: QuantizacaoConfig = field(default_factory=QuantizacaoConfig)
     loss_sobre: str = _LOSS_SOBRE
 
     def __post_init__(self) -> None:
         if isinstance(self.lora, dict):
             self.lora = LoRAConfig(**self.lora)
+        if isinstance(self.quantizacao, dict):
+            self.quantizacao = QuantizacaoConfig(**self.quantizacao)
 
         # Falha cedo se o modelo não existir no catálogo.
         modelo(self.modelo_id)
@@ -151,6 +211,7 @@ class FinetuneConfig:
             "max_seq_length": self.max_seq_length,
             "loss_sobre": self.loss_sobre,
             "lora": asdict(self.lora),
+            "quantizacao": asdict(self.quantizacao),
         }
 
     def to_dict(self) -> dict[str, Any]:

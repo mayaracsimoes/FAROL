@@ -42,3 +42,31 @@ def test_roundtrip_arquivo_json(tmp_path):
     cfg.to_json(caminho)
     assert json.loads(caminho.read_text())["seed"] == 99
     assert CorpusConfig.from_json(caminho) == cfg
+
+
+# --- ruído proporcional ao tamanho do corpus -----------------------------
+
+
+def test_ruido_pode_ser_declarado_como_proporcao_do_corpus():
+    # Com 40 sujeitos por frequência, 20 documentos de ruído são 0,7% do
+    # corpus — proporção em que eles não cumprem a função de impedir que o
+    # modelo aprenda que todo documento contém PII.
+    cfg = CorpusConfig(seed=7, proporcao_ruido=0.10)
+    assert cfg.proporcao_ruido == pytest.approx(0.10)
+
+
+def test_declarar_quantidade_e_proporcao_de_ruido_ao_mesmo_tempo_e_recusado():
+    with pytest.raises(ValueError, match="proporcao_ruido"):
+        CorpusConfig(seed=7, documentos_ruido=20, proporcao_ruido=0.10)
+
+
+def test_proporcao_de_ruido_precisa_ficar_entre_zero_e_um():
+    with pytest.raises(ValueError, match="proporcao_ruido"):
+        CorpusConfig(seed=7, proporcao_ruido=1.0)
+    with pytest.raises(ValueError, match="proporcao_ruido"):
+        CorpusConfig(seed=7, proporcao_ruido=-0.1)
+
+
+def test_sem_proporcao_o_comportamento_antigo_permanece():
+    assert CorpusConfig(seed=7).documentos_ruido == 20
+    assert CorpusConfig(seed=7).proporcao_ruido is None

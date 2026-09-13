@@ -67,6 +67,19 @@ def _texto_ruido(faker: Faker) -> str:
     return "COMUNICADO GERAL\n" + faker.paragraph(nb_sentences=3)
 
 
+def _quantos_ruidos(config: CorpusConfig, documentos_com_pii: int) -> int:
+    """Quantos documentos de ruído o corpus recebe.
+
+    Com :attr:`CorpusConfig.proporcao_ruido`, o número é derivado para que o
+    ruído seja aquela fatia do corpus **final** — por isso a divisão por
+    ``1 - p``, e não uma fração dos documentos com PII.
+    """
+    if config.proporcao_ruido is None:
+        return config.documentos_ruido or 0
+    p = config.proporcao_ruido
+    return round(documentos_com_pii * p / (1 - p)) if p else 0
+
+
 def gerar_corpus(config: CorpusConfig) -> Corpus:
     """Gera o corpus completo a partir de uma configuração."""
     rng = Random(config.seed)
@@ -97,7 +110,7 @@ def gerar_corpus(config: CorpusConfig) -> Corpus:
                 (sujeito.subject_id, tipo, renderizar(variante, sujeito.campos))
             )
 
-    for _ in range(config.documentos_ruido):
+    for _ in range(_quantos_ruidos(config, len(rascunho))):
         rascunho.append((None, "ruido", _texto_ruido(faker_ruido)))
 
     rng.shuffle(rascunho)
