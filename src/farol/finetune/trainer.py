@@ -126,6 +126,42 @@ def argumentos_de_treino(
     }
 
 
+#: Argumentos sem os quais o treino deixa de ser o que a bateria combinou.
+#: Se a versão instalada não os aceitar, é melhor parar do que treinar diferente.
+_ESSENCIAIS = frozenset({
+    "output_dir", "num_train_epochs", "learning_rate",
+    "per_device_train_batch_size", "gradient_accumulation_steps", "seed",
+})
+
+
+def ajustar_aos_suportados(
+    argumentos: dict[str, Any], aceitos: set[str]
+) -> tuple[dict[str, Any], set[str]]:
+    """Filtra os argumentos pelos que a versão instalada conhece.
+
+    A assinatura de ``TrainingArguments`` muda entre versões do
+    ``transformers``, e um argumento cosmético a mais não deve derrubar um
+    treino que custa horas de GPU. Já um argumento **essencial** ausente é o
+    contrário: seguir sem ele treinaria com outra configuração, sem deixar
+    rastro, e a comparação entre os quatro modelos deixaria de valer.
+
+    Returns:
+        Os argumentos suportados e o conjunto dos que foram descartados.
+
+    Raises:
+        ValueError: se a versão instalada não aceitar um argumento essencial.
+    """
+    ausentes = _ESSENCIAIS - aceitos
+    if ausentes:
+        raise ValueError(
+            f"a versão instalada de transformers não aceita "
+            f"{', '.join(sorted(ausentes))}, que definem o treino combinado "
+            f"para a bateria. Prosseguir treinaria com outra configuração."
+        )
+    descartados = {k for k in argumentos if k not in aceitos}
+    return {k: v for k, v in argumentos.items() if k in aceitos}, descartados
+
+
 def montar_lote(
     exemplos: list[ExemploTokenizado], pad_id: int
 ) -> dict[str, list[list[int]]]:
@@ -233,9 +269,18 @@ def treinador_transformers(
         return {k: torch.tensor(v) for k, v in montado.items()}
 
     saida = Path("runs") / config.run_id
+    import inspect
+    aceitos = set(inspect.signature(TrainingArguments.__init__).parameters)
+    args, descartados = ajustar_aos_suportados(
+        argumentos_de_treino(config, saida), aceitos
+    )
+    if descartados:
+        print(f"argumentos não suportados nesta versão, descartados: "
+              f"{', '.join(sorted(descartados))}")
+
     treino = Trainer(
         model=modelo,
-        args=TrainingArguments(**argumentos_de_treino(config, saida)),
+        args=TrainingArguments(**args),
         train_dataset=dados,
         data_collator=collator,
     )

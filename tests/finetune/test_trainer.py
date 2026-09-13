@@ -15,6 +15,7 @@ from farol.finetune.config import FinetuneConfig, QuantizacaoConfig
 from farol.finetune.preparo import IGNORAR, ExemploTokenizado
 from farol.finetune.trainer import (
     ResultadoTreino,
+    ajustar_aos_suportados,
     argumentos_de_treino,
     argumentos_do_adaptador,
     argumentos_do_modelo,
@@ -202,3 +203,31 @@ def test_execucao_recebe_os_exemplos_ja_tokenizados(corpus_dir, tmp_path):
     executar(cfg(corpus_dir), tokenizador=TokenizadorFalso(),
              treinador=treinador, destino=tmp_path / "runs")
     assert vistos["n"] > 0 and vistos["tem_mascara"]
+
+
+# --- compatibilidade com a versão instalada do transformers --------------
+
+
+def test_argumentos_nao_suportados_sao_descartados(corpus_dir):
+    # A assinatura de TrainingArguments muda entre versões; o que a versão
+    # instalada não conhece é removido em vez de derrubar o treino.
+    args = argumentos_de_treino(cfg(corpus_dir), destino="runs/x")
+    aceitos = set(args) - {"warmup_ratio", "logging_steps"}
+    filtrados, descartados = ajustar_aos_suportados(args, aceitos)
+    assert descartados == {"warmup_ratio", "logging_steps"}
+    assert set(filtrados) == aceitos
+
+
+def test_argumento_essencial_ausente_derruba_em_vez_de_ser_ignorado(corpus_dir):
+    # Descartar learning_rate em silêncio mudaria o treino sem deixar rastro, e
+    # a bateria inteira deixaria de ser comparável.
+    args = argumentos_de_treino(cfg(corpus_dir), destino="runs/x")
+    aceitos = set(args) - {"learning_rate"}
+    with pytest.raises(ValueError, match="learning_rate"):
+        ajustar_aos_suportados(args, aceitos)
+
+
+def test_sem_divergencia_nada_e_descartado(corpus_dir):
+    args = argumentos_de_treino(cfg(corpus_dir), destino="runs/x")
+    filtrados, descartados = ajustar_aos_suportados(args, set(args))
+    assert descartados == set() and filtrados == args
