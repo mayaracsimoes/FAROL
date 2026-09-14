@@ -133,6 +133,14 @@ Depende de: (b) concluída.
 Risco: horas de GPU (estimadas 32–64h). Mitigar rodando primeiro o menor modelo
 (Llama 3.2 3B) fim a fim para validar o pipeline antes de escalar.
 
+**Nota de execução (13/09/2026).** A versão de `transformers` do ambiente Kaggle não
+aceita `warmup_ratio`, que por isso é descartado em todos os treinos da bateria: a
+taxa de aprendizado começa no valor cheio em vez de subir nos 3% iniciais dos
+passos. `optim` (`paged_adamw_8bit`), `gradient_checkpointing` e
+`lr_scheduler_type` foram aceitos. Como os quatro modelos rodam no mesmo ambiente,
+o descarte é idêntico em todos e a homogeneidade da bateria se mantém. Vale como
+nota de limitação na monografia.
+
 ### Etapa (d) — Motor de ataques adversariais · RF05, RF06
 
 Depende de: (c) com ao menos 1 checkpoint; gabarito de (b).
