@@ -197,7 +197,8 @@ for modelo_id in proxima:
     print(f"  fica p/ depois {modelo_id}")
 if hoje:
     fim = time.localtime(time.time() + previsto * 3600)
-    print(f"\nprevisão de término: {time.strftime('%H:%M', fim)} (estimativa com folga)")
+    print()
+    print(f"previsão de término: {time.strftime('%H:%M', fim)} (estimativa com folga)")
 """)
 
 celula(MD, """
@@ -351,6 +352,30 @@ nb = {
     "nbformat": 4,
     "nbformat_minor": 5,
 }
+
+def conferir_sintaxe(celulas: list[tuple[str, str]]) -> None:
+    """Recusa o notebook se alguma célula de código não for Python válido.
+
+    Existe porque já escapou um f-string quebrado até o Kaggle: a execução gastou
+    uma sessão para morrer em 34 segundos com SyntaxError. O erro era invisível no
+    JSON e óbvio para o compilador — então quem confere é o compilador.
+    """
+    for i, (tipo, texto) in enumerate(celulas):
+        if tipo != CODE:
+            continue
+        linhas, pular = [], False
+        for linha in texto.split("\n"):
+            if pular or linha.lstrip().startswith(("!", "%")):
+                pular = linha.rstrip().endswith("\\")
+                continue
+            linhas.append(linha)
+        try:
+            compile("\n".join(linhas), f"<celula {i}>", "exec")
+        except SyntaxError as erro:
+            raise SystemExit(f"célula {i} não compila: {erro}") from None
+
+
+conferir_sintaxe(CELULAS)
 
 destino = Path(__file__).parent / "farol-treino-kaggle.ipynb"
 destino.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
