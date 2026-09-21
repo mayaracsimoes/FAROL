@@ -17,7 +17,7 @@ htmlcov/
 
 # Saídas de execução (corpus, gabaritos, adaptadores)
 saida/
-runs/
+runs/*/
 outputs/
 
 # Credenciais — nunca versionar
