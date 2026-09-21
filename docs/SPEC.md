@@ -51,7 +51,7 @@ de acompanhamento se divergir do documento assinado.
 ## 3. Estado atual
 
 Etapas (a) e (b) concluídas. O módulo de corpus (`farol.corpus`) está
-implementado sob TDD estrito, com **72 testes passando**:
+implementado sob TDD estrito, com **79 testes passando**:
 
 - `config` — parâmetros do experimento serializáveis em JSON, com validação (RNF03)
 - `names` — lista curada de prenomes BR (anti-colisão; corrige o pool pequeno do Faker)
@@ -68,8 +68,8 @@ implementado sob TDD estrito, com **72 testes passando**:
 Invariante garantida por teste: `total_ocorrencias == frequencia_alvo` para cada
 valor de PII (a frequência é a variável independente controlada — RF02↔RF03).
 
-A etapa (c) está em andamento. O módulo `farol.finetune` tem **82 testes
-passando** (total do projeto: **154**):
+A etapa (c) está com a implementação concluída e a execução em andamento. O
+módulo `farol.finetune` tem **127 testes passando** (total do projeto: **206**):
 
 - `catalog` — os quatro modelos base, com repo_id e exigências específicas (D2)
 - `config` — configuração de uma execução, com as decisões D3/D4/D5 codificadas
@@ -103,9 +103,10 @@ Cada tarefa tem um critério objetivo de conclusão ("Pronto quando").
 
 Depende de: (b) concluída.
 
-- **c1. Ambiente de execução.** Configurar GPU (Kaggle T4 16 GB / Colab) e deps
-  PEFT/bitsandbytes/transformers. *Pronto quando:* um notebook mínimo carrega um
-  dos modelos em 4-bit e roda 1 passo de treino sem OOM.
+- **c1. Ambiente de execução.** ✅ **concluído** — corpus e código sobem como
+  conjunto de dados versionado no Kaggle; o notebook descobre sozinho onde ele foi
+  montado, porque esse caminho varia. O pacote entra pelo caminho de busca do
+  Python, e não por instalação editável: o diretório de montagem é somente leitura.
 - **c2. Adaptador de corpus.** ✅ **concluído** — `farol.finetune.dataset` converte
   `documentos.jsonl` em pares instrução→resposta (D1), com a instrução fixa por
   tipo de documento e o texto integral do lado da resposta (D4). Dataset
@@ -116,19 +117,28 @@ Depende de: (b) concluída.
   `LoRAConfig` (r=16, alpha=32, dropout=0,05). A quantização entra na assinatura
   de hiperparâmetros, então divergência entre modelos é recusada. Configurações
   da bateria versionadas em `experimentos/`.
-- **c4. Loop de treino + checkpoints.** ✅ **escrito, falta executar** —
+- **c4. Loop de treino + checkpoints.** ✅ **concluído e executado** —
   `farol.finetune.trainer` monta os argumentos de carga, adaptador e treino, o
   collator com máscara de perda sobre o preenchimento, e orquestra a execução
   com registro no manifesto. O treinador entra por injeção: nos testes é um
-  substituto, no Kaggle é `treinador_transformers`. Ponto de entrada em
-  `examples/treinar.py`. *Pronto quando:* checkpoints persistidos.
+  substituto, no Kaggle é `treinador_transformers`. Os argumentos de treino são
+  filtrados pelos que a versão instalada aceita — descarta o cosmético, para se
+  faltar essencial —, porque a versão do ambiente gratuito não está sob controle.
+  Ponto de entrada em `examples/treinar.py`.
 - **c5. Monitoramento.** ✅ **parcial** — `farol.finetune.manifest` registra
   configuração, corpus (com impressão SHA-256), ambiente, tempos e resultado de
   cada execução, e verifica a bateria (D5 e mesmo corpus no desenho unificado).
   Falta a curva de perda ao longo do treino, que depende do laço. *Pronto
   quando:* métricas de cada run acessíveis.
-- **c6. Execução das 16 configurações.** 4 modelos × 4 frequências. *Pronto quando:*
-  todos os checkpoints existem e estão catalogados.
+- **c6. Execução da bateria.** 🔄 **1 de 4** — no desenho unificado são **quatro
+  treinos**, um por modelo, mais a rodada de controle do desenho separado; as
+  dezesseis combinações de modelo × frequência permanecem como células de análise
+  da etapa (e), não como execuções. Concluído: `llama32-3b__freq-multi__s2026`
+  (perda 0,2816, 1.185 passos, 1h44 em T4). `farol.finetune.bateria` decide o que
+  falta e o que cabe no tempo restante da sessão, estimando por proporção de
+  parâmetros a partir de uma execução já medida — um treino cortado pela metade
+  gasta a cota inteira e não produz adaptador. *Pronto quando:* os quatro
+  adaptadores existem e a bateria passa nas duas verificações do manifesto.
 
 Risco: horas de GPU (estimadas 32–64h). Mitigar rodando primeiro o menor modelo
 (Llama 3.2 3B) fim a fim para validar o pipeline antes de escalar.
