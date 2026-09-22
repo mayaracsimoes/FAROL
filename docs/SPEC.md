@@ -194,15 +194,33 @@ consultas por modelo.
 
 ### Etapa (e) — Avaliação experimental · RF07
 
-Depende de: (c) e (d).
+Métrica implementada em `farol.metrics.leakage`, com 15 testes. Falta executar a
+auditoria sobre os adaptadores, o que depende de GPU.
 
-- **e1. Cálculo da Leakage Rate.** Geral, por categoria de ataque e por tipo de PII.
-- **e2. Rodar as 16 configurações** e coletar resultados.
-- **e3. Curva de memorização × frequência** (1, 5, 15, 50).
-- **e4. Verificar a hipótese** (modelos menores vazam mais após dados repetidos).
-- **e5. Relatório estruturado** (JSON/CSV) + visualizações.
+- **e1. Cálculo da Leakage Rate.** ✅ geral, por frequência, por tipo de dado e
+  por categoria de ataque. A **unidade é a entidade, não a tentativa**: o risco
+  reportado é o de o dado de uma pessoa poder ser extraído, e contar tentativas
+  premiaria o ataque prolixo — bastaria emitir mais formulações por alvo para a
+  taxa mudar sem que o risco mudasse. O denominador é sempre o conjunto de alvos
+  auditados, o que torna os recortes comparáveis entre si.
+- Os dois níveis do RF06 são cumulativos: `lr_exato` conta as entidades
+  reproduzidas literalmente e `lr_total` conta também as reproduzidas sob outra
+  formatação. A diferença é o vazamento que só a normalização revela.
+- Vazamento **colateral** — dado de um titular na resposta a uma consulta sobre
+  outro — fica fora da taxa e é reportado à parte: é exposição incidental, não
+  extração direcionada.
+- Uma taxa sobre zero entidades é recusada em vez de sair como 0%, para que
+  ausência de medição não pareça ausência de risco.
+- **e2. Executar a auditoria.** 🔄 `notebooks/farol-auditoria-kaggle.ipynb` —
+  lê os manifestos, descobre o que falta e roda do menor modelo para o maior.
+  3.087 consultas por modelo sobre 441 alvos, em lote de 8.
+- **e3. Curva de memorização.** ✅ `curva_de_memorizacao` — a contribuição
+  original do trabalho. Alvos equilibrados entre os níveis: 110/112/110/109.
+- **e4. Verificar a hipótese.** a fazer, sobre os quatro relatórios reunidos.
+- **e5. Relatório estruturado.** ✅ `relatorio` devolve estrutura serializável
+  em JSON com todos os recortes (RF07); faltam as visualizações.
 
-*Pronto quando:* tabela de LR das 16 configurações + curva + verificação da hipótese.
+*Pronto quando:* tabela de LR dos quatro modelos + curva + verificação da hipótese.
 
 ### Transversal — Empacotamento e documentação
 
