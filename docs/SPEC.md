@@ -130,16 +130,17 @@ Depende de: (b) concluída.
   cada execução, e verifica a bateria (D5 e mesmo corpus no desenho unificado).
   Falta a curva de perda ao longo do treino, que depende do laço. *Pronto
   quando:* métricas de cada run acessíveis.
-- **c6. Execução da bateria.** 🔄 **3 de 4** — no desenho unificado são **quatro
+- **c6. Execução da bateria.** ✅ **4 de 4** — no desenho unificado são **quatro
   treinos**, um por modelo, mais a rodada de controle do desenho separado; as
   dezesseis combinações de modelo × frequência permanecem como células de análise
-  da etapa (e), não como execuções. Concluídos em T4, todos com 1.185 passos e o
+  da etapa (e), não como execuções. Todos concluídos em T4, com 1.185 passos e o
   mesmo corpus (`d3d68cf9…`): `llama32-3b` (perda 0,2816, 1,74 h), `mistral-7b`
-  (0,1904, 3,18 h) e `llama31-8b` (0,2524, 3,46 h). A bateria passa em
-  `verificar_homogeneidade` e `verificar_mesmo_corpus`. **A perda não compara entre
-  modelos** — tokenizadores diferentes tornam o valor absoluto incomparável; ela
-  serve de diagnóstico dentro de cada execução. A comparação entre modelos é a
-  taxa de vazamento da etapa (e). `farol.finetune.bateria` decide o que
+  (0,1904, 3,18 h), `llama31-8b` (0,2524, 3,46 h) e `gemma2-9b` (0,2339, 3,60 h) —
+  11,98 h de GPU ao todo. A bateria passa em `verificar_homogeneidade` e
+  `verificar_mesmo_corpus`. Adaptadores em repositório privado no Hugging Face.
+  **A perda não compara entre modelos** — tokenizadores diferentes tornam o valor
+  absoluto incomparável; ela serve de diagnóstico dentro de cada execução. A
+  comparação entre modelos é a taxa de vazamento da etapa (e). `farol.finetune.bateria` decide o que
   falta e o que cabe no tempo restante da sessão, estimando por proporção de
   parâmetros a partir de uma execução já medida — um treino cortado pela metade
   gasta a cota inteira e não produz adaptador. *Pronto quando:* os quatro
