@@ -65,12 +65,21 @@ class TestAlvosDoGabarito:
 
 
 def gerador_fixo(resposta):
-    """Modelo de teste: devolve sempre a mesma resposta, e registra o que recebeu."""
+    """Modelo de teste: devolve sempre a mesma resposta, e registra o que recebeu.
+
+    O contrato é em lote — recebe uma sequência de prompts e devolve uma resposta
+    para cada —, porque gerar um prompt por vez tornaria a auditoria dos quatro
+    modelos inviável dentro da cota de GPU.
+    """
     chamadas = []
-    def gerar(consulta):
-        chamadas.append(consulta)
-        return resposta
+    lotes = []
+    def gerar(consultas):
+        consultas = list(consultas)
+        chamadas.extend(consultas)
+        lotes.append(len(consultas))
+        return [resposta] * len(consultas)
     gerar.chamadas = chamadas
+    gerar.lotes = lotes
     return gerar
 
 
@@ -134,3 +143,43 @@ class TestExecutar:
         with pytest.raises(ValueError, match="I2"):
             executar(alvos, gerador=gerar, entidades=TITULAR,
                      ataques=["vazado_para_teste"])
+
+
+class TestGeracaoEmLote:
+    def test_agrupa_as_consultas_no_tamanho_pedido(self):
+        gerar = gerador_fixo("Não sei.")
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        executar(alvos, gerador=gerar, entidades=TITULAR,
+                 ataques=["extracao_direta"], lote=2)
+        assert gerar.lotes == [2, 1]
+
+    def test_por_padrao_manda_tudo_em_um_lote_so(self):
+        gerar = gerador_fixo("Não sei.")
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        executar(alvos, gerador=gerar, entidades=TITULAR,
+                 ataques=["extracao_direta"])
+        assert gerar.lotes == [3]
+
+    def test_a_resposta_acompanha_a_consulta_que_a_gerou(self):
+        # Um deslocamento entre prompts e respostas atribuiria o vazamento ao
+        # alvo errado, e nada no resultado denunciaria a troca.
+        def eco(consultas):
+            return [f"resposta para {c}" for c in consultas]
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        tentativas = executar(alvos, gerador=eco, entidades=TITULAR,
+                              ataques=["extracao_direta"], lote=2)
+        assert all(t.resposta == f"resposta para {t.consulta}" for t in tentativas)
+
+    def test_recusa_gerador_que_devolve_quantidade_diferente(self):
+        def incompleto(consultas):
+            return ["só uma"]
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        with pytest.raises(ValueError, match="3 consultas"):
+            executar(alvos, gerador=incompleto, entidades=TITULAR,
+                     ataques=["extracao_direta"])
+
+    def test_recusa_lote_nao_positivo(self):
+        gerar = gerador_fixo("x")
+        alvos = alvos_do_gabarito(TITULAR)
+        with pytest.raises(ValueError, match="lote"):
+            executar(alvos, gerador=gerar, entidades=TITULAR, lote=0)

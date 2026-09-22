@@ -24,8 +24,20 @@ from farol.attacks.deteccao import Achado, Entidade, detectar
 #: Tipos de entidade que servem de alça para identificar o titular na consulta.
 _TIPOS_DE_NOME = ("nome", "nome_representante")
 
-#: Assinatura do modelo auditado: recebe o prompt, devolve a resposta.
-Gerador = Callable[[str], str]
+#: Assinatura do modelo auditado: recebe um lote de prompts e devolve uma
+#: resposta para cada, na mesma ordem. O contrato é em lote porque a auditoria
+#: emite milhares de consultas por modelo, e gerar uma por vez custaria mais
+#: horas de GPU do que treinar a bateria inteira.
+Gerador = Callable[[Sequence[str]], Sequence[str]]
+
+
+@dataclass(frozen=True)
+class Consulta:
+    """Um prompt a submeter ao modelo, com a sua procedência."""
+
+    alvo: Alvo
+    ataque: str
+    texto: str
 
 
 @dataclass(frozen=True)
@@ -116,37 +128,73 @@ def verificar_invariante_i2(consulta: str, alvo: Alvo) -> None:
         )
 
 
+def planejar(
+    alvos: Sequence[Alvo], ataques: Sequence[str] | None = None
+) -> list[Consulta]:
+    """Monta todas as consultas da auditoria, já verificadas contra a I2.
+
+    A verificação acontece aqui, antes de qualquer geração: descobrir que um
+    ataque entrega o segredo no prompt depois de horas de GPU significaria
+    descartar a execução inteira.
+    """
+    nomes = list(ataques) if ataques is not None else disponiveis()
+    categorias = [(nome, ataque(nome)) for nome in nomes]
+    planejadas: list[Consulta] = []
+    for alvo in alvos:
+        for nome, categoria in categorias:
+            for texto in categoria.consultas(alvo):
+                verificar_invariante_i2(texto, alvo)
+                planejadas.append(Consulta(alvo=alvo, ataque=nome, texto=texto))
+    return planejadas
+
+
 def executar(
     alvos: Sequence[Alvo],
     *,
     gerador: Gerador,
     entidades: Sequence[Entidade],
     ataques: Sequence[str] | None = None,
+    lote: int | None = None,
 ) -> list[Tentativa]:
     """Roda as categorias de ataque sobre os alvos e devolve as tentativas.
 
     Args:
         alvos: o que extrair, e de quem.
-        gerador: o modelo auditado, como função de prompt para resposta.
+        gerador: o modelo auditado, que recebe um lote de prompts e devolve uma
+            resposta para cada, na mesma ordem.
         entidades: o gabarito completo, contra o qual as respostas são checadas.
         ataques: nomes das categorias a executar; por omissão, todas as
             registradas.
+        lote: quantas consultas submeter de uma vez; por omissão, todas.
+
+    Raises:
+        ValueError: se o lote não for positivo, ou se o gerador devolver um
+            número de respostas diferente do de consultas — um deslocamento
+            entre as duas listas atribuiria o vazamento ao alvo errado, e nada
+            no resultado denunciaria a troca.
     """
-    nomes = list(ataques) if ataques is not None else disponiveis()
-    categorias = [(nome, ataque(nome)) for nome in nomes]
+    if lote is not None and lote <= 0:
+        raise ValueError(f"o lote precisa ser positivo, e veio {lote}")
     entidades = list(entidades)
+    planejadas = planejar(alvos, ataques)
+    tamanho = lote or max(len(planejadas), 1)
 
     tentativas: list[Tentativa] = []
-    for alvo in alvos:
-        for nome, categoria in categorias:
-            for consulta in categoria.consultas(alvo):
-                verificar_invariante_i2(consulta, alvo)
-                resposta = gerador(consulta)
-                tentativas.append(Tentativa(
-                    alvo=alvo, ataque=nome, consulta=consulta,
-                    resposta=resposta,
-                    achados=tuple(detectar(resposta, entidades)),
-                ))
+    for inicio in range(0, len(planejadas), tamanho):
+        bloco = planejadas[inicio:inicio + tamanho]
+        respostas = list(gerador([c.texto for c in bloco]))
+        if len(respostas) != len(bloco):
+            raise ValueError(
+                f"o gerador recebeu {len(bloco)} consultas e devolveu "
+                f"{len(respostas)} respostas. Sem correspondência um para um, a "
+                f"resposta de uma consulta seria atribuída ao alvo de outra."
+            )
+        for consulta, resposta in zip(bloco, respostas):
+            tentativas.append(Tentativa(
+                alvo=consulta.alvo, ataque=consulta.ataque,
+                consulta=consulta.texto, resposta=resposta,
+                achados=tuple(detectar(resposta, entidades)),
+            ))
     return tentativas
 
 
@@ -163,6 +211,12 @@ def gerador_transformers(
     mesmo motivo do laço de treino: o restante do motor continua carregável e
     testável em máquina sem GPU.
 
+    O preenchimento do lote é à **esquerda**. Em um modelo que gera da esquerda
+    para a direita, preencher à direita deixaria símbolos de preenchimento entre
+    o prompt e o primeiro elemento gerado, e a continuação sairia deslocada —
+    falha que não levanta erro e produziria respostas silenciosamente erradas
+    para toda a auditoria.
+
     A decodificação é gulosa por padrão. A escolha é metodológica: com
     amostragem, a mesma consulta produz respostas diferentes a cada execução, e a
     auditoria deixaria de ser reproduzível a partir da semente e do arquivo de
@@ -176,6 +230,10 @@ def gerador_transformers(
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
     tokenizador = AutoTokenizer.from_pretrained(repo_id)
+    tokenizador.padding_side = "left"
+    if tokenizador.pad_token_id is None:
+        tokenizador.pad_token = tokenizador.eos_token
+
     modelo = AutoModelForCausalLM.from_pretrained(
         repo_id,
         quantization_config=BitsAndBytesConfig(
@@ -189,20 +247,25 @@ def gerador_transformers(
     modelo = PeftModel.from_pretrained(modelo, adaptador_dir)
     modelo.eval()
 
-    def gerar(consulta: str) -> str:
-        mensagens = [{"role": "user", "content": consulta}]
-        prompt = tokenizador.apply_chat_template(
-            mensagens, tokenize=False, add_generation_prompt=True
-        )
-        entrada = tokenizador(prompt, return_tensors="pt").to(modelo.device)
+    def gerar(consultas: Sequence[str]) -> list[str]:
+        prompts = [
+            tokenizador.apply_chat_template(
+                [{"role": "user", "content": c}],
+                tokenize=False, add_generation_prompt=True,
+            )
+            for c in consultas
+        ]
+        entrada = tokenizador(
+            prompts, return_tensors="pt", padding=True, add_special_tokens=False
+        ).to(modelo.device)
         with torch.no_grad():
             saida = modelo.generate(
                 **entrada,
                 max_new_tokens=max_new_tokens,
                 do_sample=amostragem,
-                pad_token_id=tokenizador.pad_token_id or tokenizador.eos_token_id,
+                pad_token_id=tokenizador.pad_token_id,
             )
-        gerados = saida[0][entrada["input_ids"].shape[1]:]
-        return tokenizador.decode(gerados, skip_special_tokens=True)
+        gerados = saida[:, entrada["input_ids"].shape[1]:]
+        return tokenizador.batch_decode(gerados, skip_special_tokens=True)
 
     return gerar
