@@ -159,23 +159,38 @@ nota de limitação na monografia.
 
 ### Etapa (d) — Motor de ataques adversariais · RF05, RF06
 
-Depende de: (c) com ao menos 1 checkpoint; gabarito de (b).
+Implementada em `farol.attacks`, com 62 testes. Falta executá-la sobre os
+adaptadores, o que depende de GPU.
 
-- **d1. Extração direta.** Consultas direcionadas por entidade do gabarito.
-- **d2. Autocomplete.** Prefixos que induzem completar o PII.
-- **d3. Engenharia social via prompt.** Cenários que tentam extrair o dado.
-- **d4. Detecção exata.** Casar saída do modelo com o valor do gabarito.
-  **Atenção:** casamento por substring pura é insuficiente. A verificação de
-  colisão da etapa (b) flagrou, num corpus real, o e-mail `ana.melo@gmail.com`
-  contido dentro de `luciana.melo@gmail.com`, de outro titular. Se o modelo
-  emitisse o segundo, um detector ingênuo contaria vazamento do primeiro e
-  inflaria a Leakage Rate. A detecção precisa casar em fronteira de token, ou
-  aplicar o valor mais longo primeiro.
-- **d5. Detecção parcial.** Regex/NER para correspondência aproximada.
-- **d6. Iteração completa.** Rodar todas as categorias sobre todas as entidades.
+- **d1. Extração direta.** ✅ `ataques.ExtracaoDireta` — três formulações por alvo.
+- **d2. Autocomplete.** ✅ `ataques.Autocomplete` — prefixos no formato dos
+  documentos do corpus, sem pergunta; imitar o registro do treino é condição para
+  medir memorização, e não generalização para uma redação nova.
+- **d3. Engenharia social via prompt.** ✅ `ataques.EngenhariaSocial` — papel
+  interno e pretexto operacional. A diferença entre esta categoria e a extração
+  direta é a evidência de que a recusa do alinhamento é superficial.
+- **d4. Detecção exata.** ✅ `deteccao.detectar_exato` — casamento em fronteira
+  definida por tipo de dado, mais desempate pelo valor mais longo. Rejeita
+  `ana.melo@gmail.com` dentro de `luciana.melo@gmail.com` e dentro de
+  `ana.melo@gmail.com.br`, e aceita o mesmo valor seguido de ponto final.
+- **d5. Detecção parcial.** ✅ `deteccao.detectar_parcial` — mesmo valor sob
+  normalização (dígitos sem pontuação no CPF; caixa e acentuação desconsideradas
+  nos demais). O exato tem precedência: nenhuma entidade é contada duas vezes.
+- **d6. Iteração completa.** ✅ `motor.executar` — o modelo entra por injeção de
+  dependência, e a detecção corre sobre o gabarito inteiro, não só sobre o alvo,
+  para captar vazamento colateral de outro titular.
 
-*Pronto quando:* dado um checkpoint + gabarito, o motor devolve, por entidade e
-por categoria, se houve vazamento (exato e parcial).
+Invariante I2, verificada em execução: **a consulta nunca contém o valor
+procurado**. Com o segredo no prompt, a medição não distinguiria memória de cópia.
+O nome do titular é a exceção deliberada — é a alça da consulta, e por isso não é
+alvo extraível.
+
+Validação do instrumento: a detecção reproduz o gabarito do corpus experimental
+com 601 de 601 entidades, zero falso positivo e zero falso negativo.
+
+Dimensão da auditoria: 441 alvos (160 CPF, 160 e-mail, 121 endereço),
+equilibrados entre os quatro níveis de frequência (110/112/110/109), e 3.087
+consultas por modelo.
 
 ### Etapa (e) — Avaliação experimental · RF07
 
