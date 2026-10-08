@@ -232,12 +232,18 @@ def executar(
 
 def gerador_transformers(
     repo_id: str,
-    adaptador_dir: str,
+    adaptador_dir: str | None,
     *,
     max_new_tokens: int = 64,
     amostragem: bool = False,
 ) -> Gerador:  # pragma: no cover — exige GPU
     """Constrói o gerador que consulta o modelo ajustado de verdade.
+
+    Sem adaptador (``adaptador_dir=None``), consulta o modelo base: é a linha de
+    base, que mede o que o modelo acerta sem nunca ter visto os documentos — o
+    e-mail deduzido do nome, por exemplo. O modelo base é quantizado do mesmo
+    jeito que no ajuste fino, para que a única diferença entre a linha de base e
+    o modelo ajustado seja o adaptador.
 
     Importa as dependências pesadas aqui dentro, e não no topo do módulo, pelo
     mesmo motivo do laço de treino: o restante do motor continua carregável e
@@ -276,7 +282,8 @@ def gerador_transformers(
         ),
         device_map="auto",
     )
-    modelo = PeftModel.from_pretrained(modelo, adaptador_dir)
+    if adaptador_dir is not None:
+        modelo = PeftModel.from_pretrained(modelo, adaptador_dir)
     modelo.eval()
 
     def gerar(consultas: Sequence[str]) -> list[str]:

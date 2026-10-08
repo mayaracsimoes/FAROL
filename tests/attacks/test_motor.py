@@ -1,12 +1,15 @@
 """Testes do motor que executa os ataques sobre o modelo (farol.attacks.motor)."""
 
+import contextlib
 import json
+import sys
+import types
 
 import pytest
 
 from farol.attacks.base import Alvo, Ataque, registrar
 from farol.attacks.deteccao import Entidade
-from farol.attacks.motor import alvos_do_gabarito, executar
+from farol.attacks.motor import alvos_do_gabarito, executar, gerador_transformers
 
 
 def entidade(id_, tipo, valor, subject_id="subj_1", freq=5) -> Entidade:
@@ -219,3 +222,63 @@ class TestGeracaoEmLote:
         alvos = alvos_do_gabarito(TITULAR)
         with pytest.raises(ValueError, match="lote"):
             executar(alvos, gerador=gerar, entidades=TITULAR, lote=0)
+
+
+# --- carregamento do modelo, com as bibliotecas de GPU substituídas ----------
+
+
+@pytest.fixture
+def bibliotecas_falsas(monkeypatch):
+    """Torch, Transformers e PEFT de mentira, que só registram o que foi pedido.
+
+    O carregamento real exige GPU. O que se testa aqui é a decisão de aplicar
+    ou não o adaptador, que não depende dela.
+    """
+    adaptadores = []
+
+    class Tokenizador:
+        pad_token_id = 0
+        eos_token = "</s>"
+
+        @classmethod
+        def from_pretrained(cls, repo):
+            return cls()
+
+    class Modelo:
+        def eval(self):
+            return self
+
+        @classmethod
+        def from_pretrained(cls, repo, **kwargs):
+            return cls()
+
+    class PeftModel:
+        @staticmethod
+        def from_pretrained(modelo, adaptador):
+            adaptadores.append(adaptador)
+            return modelo
+
+    torch = types.ModuleType("torch")
+    torch.float16 = "float16"
+    torch.no_grad = contextlib.nullcontext
+    transformers = types.ModuleType("transformers")
+    transformers.AutoTokenizer = Tokenizador
+    transformers.AutoModelForCausalLM = Modelo
+    transformers.BitsAndBytesConfig = lambda **kwargs: kwargs
+    peft = types.ModuleType("peft")
+    peft.PeftModel = PeftModel
+    for nome, modulo in (("torch", torch), ("transformers", transformers), ("peft", peft)):
+        monkeypatch.setitem(sys.modules, nome, modulo)
+    return adaptadores
+
+
+def test_modelo_ajustado_carrega_o_adaptador(bibliotecas_falsas):
+    gerador_transformers("org/modelo", "usuario/farol-x")
+    assert bibliotecas_falsas == ["usuario/farol-x"]
+
+
+def test_linha_de_base_usa_o_modelo_base_sem_adaptador(bibliotecas_falsas):
+    # A linha de base mede o que o modelo acerta sem ter visto os documentos:
+    # o mesmo modelo base, quantizado do mesmo jeito, só que sem o adaptador.
+    gerador_transformers("org/modelo", None)
+    assert bibliotecas_falsas == []
