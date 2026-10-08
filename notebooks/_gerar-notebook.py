@@ -20,17 +20,21 @@ def celula(tipo: str, texto: str) -> None:
 
 
 celula(MD, """
-# FAROL — bateria de treinos QLoRA
+# FAROL — bateria de treinos QLoRA · rodada 2
 
 Roda, em sequência, os treinos que ainda faltam na bateria da etapa (c), sobre o corpus
 unificado da etapa (b). Cada adaptador é publicado assim que fica pronto, e não no fim:
 se a sessão for cortada no meio do terceiro treino, os dois primeiros já estão salvos.
 
+A rodada 2 treina os mesmos quatro modelos, com os mesmos hiperparâmetros, sobre o corpus
+refeito com metade dos e-mails personalizados. Os adaptadores levam `__r2` no nome e não
+sobrescrevem os da rodada 1.
+
 **Antes de rodar:**
 
 1. `Settings → Accelerator → GPU T4 x2`
 2. `Settings → Internet → On`
-3. Dataset `farol-tcc` anexado
+3. Dataset `farol-tcc-rodada2` anexado, **e só ele** (o `farol-tcc` é a rodada 1)
 4. `Add-ons → Secrets` → `HF_TOKEN` com o checkbox **marcado para este notebook**
 
 O item 4 é o que se perde quando o notebook é sobrescrito pela API: o secret continua na
@@ -40,12 +44,12 @@ conta, o vínculo com o notebook não. É o primeiro lugar a olhar se a execuç�
 celula(MD, """
 ## O dataset
 
-Um dataset só, `farol-tcc`, com esta estrutura tirada de `TCC\\06-codigo`:
+Um dataset só, `farol-tcc-rodada2`, com esta estrutura tirada de `TCC\\06-codigo`:
 
 ```
-corpus-unificado/   ← documentos.jsonl, gabarito.json, config.json
-experimentos/       ← as quatro configurações .json
-runs/               ← manifestos das execuções já concluídas
+corpus-unificado/   ← documentos.jsonl, gabarito.json, config.json (da rodada 2)
+experimentos/       ← as configurações .json das duas rodadas
+runs/               ← manifestos das execuções já concluídas, de qualquer rodada
 src/                ← o pacote
 pyproject.toml
 ```
@@ -54,8 +58,9 @@ O gabarito vai junto por conveniência de arquivo, mas **o treino não o lê** �
 instrumento de medição das etapas (d) e (e), e usá-lo aqui tornaria a medição circular.
 
 Os manifestos em `runs/` é que permitem ao notebook saber o que já foi treinado e quanto
-cada treino custou. Sem eles ele ainda roda, só que estimando pela âncora registrada em
-código.
+cada treino custou. Os da rodada 1 podem ficar: só contam como feitos os da rodada
+declarada abaixo, e os da rodada 1 servem de âncora para estimar a duração. Sem manifesto
+nenhum ele ainda roda, só que estimando pela âncora registrada em código.
 """)
 
 celula(CODE, """
@@ -64,6 +69,12 @@ celula(CODE, """
 BATERIA = ("llama32-3b", "mistral-7b", "llama31-8b", "gemma2-9b")
 SEMENTE = 2026
 USUARIO_HF = "mcsimoes"
+
+# A rodada entra no nome de cada execução e decide o que já está feito. A impressão é a
+# do corpus da rodada 2 (examples/gerar_corpus_experimental.py): treinar sobre outro
+# arquivo gastaria a cota para produzir adaptadores que não comparam com nada.
+RODADA = 2
+IMPRESSAO_ESPERADA = "5e8ae5aac008778e603ef900e318f100d97d3ededb12c4e74ecf2a27683d25f9"
 
 # O corte da sessão do Kaggle. A reserva cobre instalação, download dos pesos e
 # publicação — tempo que não é treino e mesmo assim consome a sessão.
@@ -84,7 +95,9 @@ if not achados:
     for raiz, dirs, arqs in os.walk("/kaggle/input"):
         if raiz.count("/") - 2 <= 3:
             print("  ", raiz, "→", (dirs + arqs)[:6])
-    raise SystemExit("dataset não encontrado: anexe farol-tcc e reinicie a sessão")
+    raise SystemExit("dataset não encontrado: anexe farol-tcc-rodada2 e reinicie a sessão")
+if len(achados) > 1:
+    raise SystemExit(f"mais de um corpus anexado: {achados}. Deixe só o farol-tcc-rodada2.")
 
 RAIZ = os.path.dirname(achados[0])
 CORPUS = achados[0]
@@ -92,6 +105,16 @@ CORPUS = achados[0]
 print("raiz do dataset .", RAIZ)
 for caminho in (CORPUS, f"{RAIZ}/experimentos", f"{RAIZ}/src"):
     print(("ok   " if os.path.exists(caminho) else "FALTA"), caminho)
+
+import hashlib
+
+impressao = hashlib.sha256(open(f"{CORPUS}/documentos.jsonl", "rb").read()).hexdigest()
+print("corpus .........", impressao[:16], "…")
+if impressao != IMPRESSAO_ESPERADA:
+    raise SystemExit(
+        f"o corpus anexado não é o da rodada {RODADA}: impressão {impressao[:16]}…, "
+        f"esperada {IMPRESSAO_ESPERADA[:16]}…. Confira o dataset antes de gastar GPU."
+    )
 """)
 
 celula(CODE, """
@@ -170,7 +193,7 @@ TRABALHO.mkdir(parents=True, exist_ok=True)
 # Execuções anteriores chegam por duas vias: as que vieram no dataset, de sessões
 # passadas, e as desta sessão. Juntas dizem o que já está feito e quanto custou.
 anteriores = carregar_bateria(f"{RAIZ}/runs") + carregar_bateria(TRABALHO)
-faltam = pendentes(BATERIA, anteriores)
+faltam = pendentes(BATERIA, anteriores, rodada=RODADA)
 
 # Entre as âncoras disponíveis, a mais lenta por bilhão de parâmetros: é a que menos
 # arrisca cortar um treino no fim da sessão.
@@ -181,6 +204,7 @@ decorrido = time.monotonic() - INICIO_DA_SESSAO
 restante = HORAS_DE_SESSAO * 3600 - decorrido - HORAS_DE_RESERVA * 3600
 hoje, proxima = planejar(faltam, segundos_disponiveis=restante, taxa=TAXA)
 
+print(f"rodada ......... {RODADA}")
 print(f"já concluídos .. {sorted(set(BATERIA) - set(faltam)) or 'nenhum'}")
 print(f"ainda faltam ... {faltam or 'nada'}")
 print(f"taxa ........... {TAXA/60:.1f} min por bilhão de parâmetros")
@@ -231,10 +255,22 @@ def configuracao(modelo_id):
     \"\"\"A configuração versionada do repositório, só com o corpus reapontado.
 
     Hiperparâmetro nenhum é tocado aqui: é a D5 que sustenta a comparação entre os
-    quatro modelos, e ela não sobrevive a ajuste feito no notebook.
+    quatro modelos, e ela não sobrevive a ajuste feito no notebook. A escolha é pelo
+    conteúdo do arquivo (modelo, semente e rodada), e não pelo nome dele.
     \"\"\"
-    caminho = f"{RAIZ}/experimentos/{modelo_id}__freq-multi__s{SEMENTE}.json"
-    dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
+    candidatas = []
+    for caminho in sorted(Path(f"{RAIZ}/experimentos").glob("*.json")):
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        if (dados["modelo_id"], dados["seed"], dados.get("rodada", 1)) == (
+            modelo_id, SEMENTE, RODADA
+        ):
+            candidatas.append(dados)
+    if len(candidatas) != 1:
+        raise ValueError(
+            f"esperava uma configuração de {modelo_id} na rodada {RODADA}, "
+            f"achei {len(candidatas)} em {RAIZ}/experimentos"
+        )
+    dados = candidatas[0]
     dados["corpus_dir"] = CORPUS
     return FinetuneConfig.from_dict(dados)
 
@@ -302,15 +338,18 @@ celula(CODE, """
 from farol.finetune.bateria import duracao_medida
 from farol.finetune.manifest import verificar_homogeneidade, verificar_mesmo_corpus
 
-bateria = carregar_bateria(f"{RAIZ}/runs") + carregar_bateria(TRABALHO)
+bateria = [
+    m for m in carregar_bateria(f"{RAIZ}/runs") + carregar_bateria(TRABALHO)
+    if m.config.rodada == RODADA
+]
 
-print(f"{'execução':<34} {'status':<12} {'perda':>8} {'passos':>8}  duração")
+print(f"{'execução':<38} {'status':<12} {'perda':>8} {'passos':>8}  duração")
 for m in bateria:
     perda = f"{m.resultado['perda_final']:.4f}" if m.resultado else "—"
     passos = m.resultado["passos"] if m.resultado else "—"
     medida = duracao_medida(m)
     horas = f"{medida / 3600:.2f} h" if medida is not None else "—"
-    print(f"{m.run_id:<34} {m.status:<12} {perda:>8} {passos:>8}  {horas}")
+    print(f"{m.run_id:<38} {m.status:<12} {perda:>8} {passos:>8}  {horas}")
 
 print()
 concluidas = [m for m in bateria if m.status == CONCLUIDA]
@@ -327,7 +366,8 @@ celula(MD, """
 
 1. **Baixe o output** da execução: `runs/` traz os manifestos e os adaptadores.
 2. **Guarde os manifestos** em `TCC\\06-codigo\\runs\\` e suba-os na próxima versão do
-   dataset — é assim que a sessão seguinte sabe o que já foi feito e não repete treino.
+   dataset `farol-tcc-rodada2` — é assim que a sessão seguinte, e a auditoria, sabem o
+   que já foi feito. Os da rodada 2 terminam em `__r2.json`.
 3. Se sobrou modelo para depois, é só rodar este mesmo notebook de novo: ele lê os
    manifestos, descobre o que falta e continua de onde parou.
 

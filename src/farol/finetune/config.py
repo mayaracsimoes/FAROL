@@ -135,6 +135,11 @@ class FinetuneConfig:
         lora: hiperparâmetros do adaptador.
         quantizacao: quantização do modelo base (QLoRA).
         loss_sobre: lado da amostra em que a perda é calculada (invariante I1).
+        rodada: qual bateria a execução integra. A rodada 2 treina os mesmos
+            modelos, com a mesma semente, sobre um corpus refeito (e-mail
+            personalizado). Entra no ``run_id`` para que o adaptador novo não
+            sobrescreva o da rodada anterior, e fica fora da assinatura porque
+            não é hiperparâmetro.
     """
 
     modelo_id: str
@@ -150,6 +155,7 @@ class FinetuneConfig:
     lora: LoRAConfig = field(default_factory=LoRAConfig)
     quantizacao: QuantizacaoConfig = field(default_factory=QuantizacaoConfig)
     loss_sobre: str = _LOSS_SOBRE
+    rodada: int = 1
 
     def __post_init__(self) -> None:
         if isinstance(self.lora, dict):
@@ -199,6 +205,8 @@ class FinetuneConfig:
                 f"acumulacao_gradiente deve ser positivo, recebido: "
                 f"{self.acumulacao_gradiente}"
             )
+        if self.rodada < 1:
+            raise ValueError(f"rodada deve ser 1 ou mais, recebido: {self.rodada}")
 
     @property
     def lote_efetivo(self) -> int:
@@ -216,9 +224,14 @@ class FinetuneConfig:
 
     @property
     def run_id(self) -> str:
-        """Identificador estável da execução, usado no diretório e no manifesto."""
+        """Identificador estável da execução, usado no diretório e no manifesto.
+
+        A rodada 1 fica sem sufixo para que os manifestos e os adaptadores já
+        publicados da primeira bateria continuem com o nome que têm.
+        """
         marca = "multi" if self.desenho == "unificado" else str(self.frequencia)
-        return f"{self.modelo_id}__freq-{marca}__s{self.seed}"
+        sufixo = f"__r{self.rodada}" if self.rodada > 1 else ""
+        return f"{self.modelo_id}__freq-{marca}__s{self.seed}{sufixo}"
 
     def assinatura_hiperparametros(self) -> dict[str, Any]:
         """Hiperparâmetros que devem ser idênticos entre as execuções (D5).

@@ -281,6 +281,17 @@ auditoria sobre os adaptadores, o que depende de GPU.
   - A impressão depende da quebra de linha do sistema em que o corpus foi
     gravado (o da rodada 1 saiu do Windows, com CRLF). Vale a do arquivo
     publicado no dataset, que é o que o treino lê.
+- **Rodada 2: nome das execuções, limite de resposta e linha de base.**
+  `FinetuneConfig.rodada` entra no `run_id` (`…__s2026__r2`) e fica fora da
+  assinatura de hiperparâmetros. Sem ela, o treino da rodada 2 publicaria o
+  adaptador no mesmo repositório da rodada 1. `pendentes` exige a rodada, para
+  que um treino concluído na rodada 1 não conte como feito na 2. A auditoria
+  passa a usar 128 tokens de resposta nos quatro modelos (eram 64, e 72 alvos
+  do Mistral tinham a resposta cortada onde o dado viria) e roda a **linha de
+  base**: `gerador_transformers(repo, None)` consulta o modelo original, com a
+  mesma quantização e sem adaptador. O relatório registra o adaptador e o
+  limite usados. Os dois notebooks conferem a impressão do corpus antes de
+  gastar GPU e recusam dois corpora anexados ao mesmo tempo.
 - Frequência controlada **por sujeito**; todos os campos de PII co-ocorrem em cada
   documento-portador → frequência por campo == frequência-alvo.
 - `modo_repeticao` parametrizável: `verbatim` (memorização literal, Carlini) vs

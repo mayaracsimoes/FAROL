@@ -19,16 +19,23 @@ from farol.finetune.manifest import (
 )
 
 SEED = 2026
+# Rodada 2: os mesmos quatro treinos sobre o corpus com e-mail personalizado. A
+# rodada 1 é esta configuração com RODADA = 1 e o corpus saida/corpus-unificado.
+RODADA = 2
 
 
 def main() -> None:
-    corpus = Path(sys.argv[1] if len(sys.argv) > 1 else "saida/corpus-unificado")
+    corpus = Path(
+        sys.argv[1] if len(sys.argv) > 1 else "saida/corpus-rodada2/corpus-unificado"
+    )
     destino = Path(sys.argv[2] if len(sys.argv) > 2 else "experimentos")
     destino.mkdir(parents=True, exist_ok=True)
 
     configs, manifestos = [], []
     for m in modelos():
-        c = FinetuneConfig(modelo_id=m.id, corpus_dir=str(corpus), seed=SEED)
+        c = FinetuneConfig(
+            modelo_id=m.id, corpus_dir=str(corpus), seed=SEED, rodada=RODADA
+        )
         c.to_json(destino / f"{c.run_id}.json")
         pares = dataset_da_configuracao(c)
         configs.append(c)

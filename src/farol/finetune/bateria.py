@@ -56,13 +56,17 @@ def taxa_observada(manifesto: Manifesto) -> float:
     return duracao / modelo(manifesto.config.modelo_id).parametros_b
 
 
-def concluidos(manifestos: Iterable[Manifesto]) -> set[str]:
-    """Identificadores dos modelos que já têm execução concluída."""
-    return {m.config.modelo_id for m in manifestos if m.status == CONCLUIDA}
+def concluidos(manifestos: Iterable[Manifesto], *, rodada: int) -> set[str]:
+    """Identificadores dos modelos que já têm execução concluída na rodada."""
+    return {
+        m.config.modelo_id
+        for m in manifestos
+        if m.status == CONCLUIDA and m.config.rodada == rodada
+    }
 
 
 def pendentes(
-    ordem: Sequence[str], manifestos: Iterable[Manifesto]
+    ordem: Sequence[str], manifestos: Iterable[Manifesto], *, rodada: int
 ) -> list[str]:
     """Os modelos da bateria que ainda faltam, na ordem declarada.
 
@@ -70,13 +74,17 @@ def pendentes(
     de auditoria, não entrega. Quem decide se vale repetir é a leitura do
     motivo, e enquanto não se decidir o modelo segue faltando na bateria.
 
+    A rodada é obrigatória: cada rodada treina sobre um corpus próprio, e um
+    treino concluído da rodada anterior não entrega nada à atual. Com um valor
+    padrão, esquecer de informá-la faria a rodada 2 pular todos os treinos.
+
     Raises:
         KeyError: se algum identificador não estiver no catálogo — errar o nome
             do modelo ao montar a sessão só apareceria horas depois, no download.
     """
     for modelo_id in ordem:
         modelo(modelo_id)
-    feitos = concluidos(manifestos)
+    feitos = concluidos(manifestos, rodada=rodada)
     return [modelo_id for modelo_id in ordem if modelo_id not in feitos]
 
 

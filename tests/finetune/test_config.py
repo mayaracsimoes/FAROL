@@ -99,6 +99,35 @@ def test_run_id_do_desenho_separado_registra_a_frequencia():
     assert c.run_id == "llama32-3b__freq-15__s7"
 
 
+def test_rodada_1_mantem_o_run_id_da_primeira_bateria():
+    # Os manifestos e os adaptadores da primeira bateria são achados por ele.
+    assert cfg(seed=2026).rodada == 1
+    assert cfg(seed=2026).run_id == "llama32-3b__freq-multi__s2026"
+
+
+def test_rodada_seguinte_ganha_run_id_proprio():
+    # Mesmo modelo e mesma semente sobre outro corpus: sem a rodada no nome, a
+    # publicação sobrescreveria no Hugging Face o adaptador da rodada anterior.
+    assert cfg(seed=2026, rodada=2).run_id == "llama32-3b__freq-multi__s2026__r2"
+
+
+def test_rodada_nao_entra_na_assinatura_de_hiperparametros():
+    # A rodada muda o corpus, não a configuração de treino.
+    assert cfg(rodada=2).assinatura_hiperparametros() == cfg().assinatura_hiperparametros()
+
+
+def test_rodada_precisa_ser_positiva():
+    with pytest.raises(ValueError, match="rodada"):
+        cfg(rodada=0)
+
+
+def test_configuracao_da_primeira_bateria_sem_rodada_carrega_como_rodada_1():
+    # Os manifestos da primeira bateria foram gravados antes do campo existir.
+    dados = cfg().to_dict()
+    del dados["rodada"]
+    assert FinetuneConfig.from_dict(dados).rodada == 1
+
+
 def test_modelo_base_resolve_a_entrada_do_catalogo():
     assert cfg(modelo_id="gemma2-9b").modelo_base.repo_id == "google/gemma-2-9b-it"
 

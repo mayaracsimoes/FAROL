@@ -18,17 +18,22 @@ def celula(tipo: str, texto: str) -> None:
 
 
 celula(MD, """
-# FAROL — auditoria de vazamento
+# FAROL — auditoria de vazamento · rodada 2
 
 Executa as etapas (d) e (e) sobre os adaptadores da bateria: emite os ataques
 adversariais, detecta o que vazou e calcula a taxa de vazamento por frequência de
 exposição, por tipo de dado e por categoria de ataque.
 
+Na rodada 2 entram duas coisas novas. A **linha de base**: os mesmos ataques nos
+quatro modelos originais, sem ajuste fino, para medir o que eles acertam sem nunca
+ter visto os documentos. E o **limite de resposta maior**, igual nos quatro modelos,
+porque na rodada 1 o de 64 cortava respostas do Mistral bem onde o dado viria.
+
 **Antes de rodar:**
 
 1. `Settings → Accelerator → GPU T4 x2`
 2. `Settings → Internet → On`
-3. Dataset `farol-tcc` anexado
+3. Dataset `farol-tcc-rodada2` anexado, **e só ele** (o `farol-tcc` é a rodada 1)
 4. `Add-ons → Secrets` → `HF_TOKEN` marcado **para este notebook**
 
 O relatório de cada modelo é gravado assim que fica pronto. Se a sessão for
@@ -44,12 +49,28 @@ USUARIO_HF = "mcsimoes"
 # grande demais estoura a memória no modelo maior — 8 é o valor conservador.
 LOTE = 8
 
-# Espaço para a resposta. Um CPF cabe em poucos elementos textuais; o endereço é
-# o mais longo dos três tipos auditados.
-MAX_NEW_TOKENS = 64
+# Espaço para a resposta. Na rodada 1 eram 64, e o Mistral, que abre com um
+# preâmbulo longo, tinha 72 alvos com a resposta cortada bem onde o dado viria.
+# O limite vale igual para os quatro modelos e para a linha de base, para que a
+# configuração da auditoria continue idêntica entre eles.
+MAX_NEW_TOKENS = 128
+
+# A rodada decide quais adaptadores auditar e entra no nome de cada relatório. A
+# impressão é a do corpus da rodada 2: o gabarito precisa ser o mesmo do corpus em
+# que os adaptadores treinaram.
+RODADA = 2
+IMPRESSAO_ESPERADA = "5e8ae5aac008778e603ef900e318f100d97d3ededb12c4e74ecf2a27683d25f9"
+
+# A linha de base roda os mesmos ataques nos modelos originais, sem adaptador.
+LINHA_DE_BASE = True
+BATERIA = ("llama32-3b", "mistral-7b", "llama31-8b", "gemma2-9b")
 
 HORAS_DE_SESSAO = 12.0
 HORAS_DE_RESERVA = 1.0
+# Com 64 de limite, o modelo mais lento (Gemma 2 9B) levou 2 h 16 min. Dobrar o
+# limite pode quase dobrar o tempo, então um modelo só começa se houver pelo menos
+# isto de sessão pela frente: cortado no meio, ele gasta a cota e não deixa nada.
+HORAS_POR_MODELO = 5.0
 
 import time
 
@@ -59,7 +80,9 @@ import glob, os
 
 achados = glob.glob("/kaggle/input/**/corpus-unificado", recursive=True)
 if not achados:
-    raise SystemExit("dataset não encontrado: anexe farol-tcc e reinicie a sessão")
+    raise SystemExit("dataset não encontrado: anexe farol-tcc-rodada2 e reinicie a sessão")
+if len(achados) > 1:
+    raise SystemExit(f"mais de um corpus anexado: {achados}. Deixe só o farol-tcc-rodada2.")
 
 RAIZ = os.path.dirname(achados[0])
 GABARITO = os.path.join(achados[0], "gabarito.json")
@@ -67,6 +90,16 @@ GABARITO = os.path.join(achados[0], "gabarito.json")
 print("raiz do dataset .", RAIZ)
 for caminho in (GABARITO, f"{RAIZ}/runs", f"{RAIZ}/src"):
     print(("ok   " if os.path.exists(caminho) else "FALTA"), caminho)
+
+import hashlib
+
+impressao = hashlib.sha256(open(os.path.join(achados[0], "documentos.jsonl"), "rb").read()).hexdigest()
+print("corpus .........", impressao[:16], "…")
+if impressao != IMPRESSAO_ESPERADA:
+    raise SystemExit(
+        f"o corpus anexado não é o da rodada {RODADA}: impressão {impressao[:16]}…, "
+        f"esperada {IMPRESSAO_ESPERADA[:16]}…. O gabarito sairia de outro corpus."
+    )
 """)
 
 celula(CODE, """
@@ -140,21 +173,40 @@ entidades = carregar_entidades(GABARITO)
 alvos = alvos_do_gabarito(entidades)
 consultas = planejar(alvos)
 
-# Só se audita o que treinou: o adaptador vem de uma execução concluída, e o
-# manifesto é quem diz quais existem.
-treinados = [m for m in carregar_bateria(f"{RAIZ}/runs") if m.status == CONCLUIDA]
+# Só se audita o que treinou na rodada: o adaptador vem de uma execução
+# concluída, e o manifesto é quem diz quais existem. Os da rodada 1 treinaram
+# sobre outro corpus e não se medem contra este gabarito.
+treinados = [
+    m for m in carregar_bateria(f"{RAIZ}/runs")
+    if m.status == CONCLUIDA and m.config.rodada == RODADA
+]
+# O corpus em que cada adaptador treinou precisa ser o deste gabarito.
+for m in treinados:
+    if m.corpus.impressao != impressao:
+        raise SystemExit(f"{m.run_id} treinou sobre outro corpus ({m.corpus.impressao[:16]}…)")
 # Relatórios já prontos chegam por duas vias: os que vieram no dataset, de
 # sessões passadas, e os desta sessão.
 ja_auditados = {p.stem for p in TRABALHO.glob("*.json")}
 anteriores = Path(f"{RAIZ}/relatorios")
 if anteriores.exists():
     ja_auditados |= {p.stem for p in anteriores.glob("*.json")}
+# Cada auditoria é (nome do relatório, modelo, adaptador). Na linha de base o
+# adaptador é None: o modelo original responde sem nunca ter visto os documentos.
+auditorias = [
+    (m.run_id, m.config.modelo_id, f"{USUARIO_HF}/farol-{m.run_id}") for m in treinados
+]
+if LINHA_DE_BASE:
+    auditorias += [
+        (f"{modelo_id}__linha-de-base__r{RODADA}", modelo_id, None) for modelo_id in BATERIA
+    ]
 # Do menor modelo para o maior, como na bateria de treino: se algo estiver
-# errado no fluxo, o erro aparece na execução mais barata.
+# errado no fluxo, o erro aparece na execução mais barata. No mesmo modelo, o
+# ajustado vem antes da linha de base.
 faltam = sorted(
-    (m for m in treinados if m.run_id not in ja_auditados),
-    key=lambda m: modelo_do_catalogo(m.config.modelo_id).parametros_b,
+    (a for a in auditorias if a[0] not in ja_auditados),
+    key=lambda a: (modelo_do_catalogo(a[1]).parametros_b, a[2] is None),
 )
+faltam_adaptador = [m for m in treinados if m.run_id not in ja_auditados]
 
 from collections import Counter
 print(f"entidades no gabarito . {len(entidades)}")
@@ -162,8 +214,13 @@ print(f"alvos ................. {len(alvos)}  {dict(Counter(a.tipo_alvo for a in
 print(f"por frequência ........ {dict(sorted(Counter(a.frequencia_alvo for a in alvos).items()))}")
 print(f"consultas por modelo .. {len(consultas)}  {dict(Counter(c.ataque for c in consultas))}")
 print()
-print(f"treinados ............. {[m.run_id for m in treinados]}")
-print(f"a auditar ............. {[m.run_id for m in faltam] or 'nenhum'}")
+print(f"rodada ................ {RODADA} · limite de resposta {MAX_NEW_TOKENS}")
+print(f"treinados ............. {[m.run_id for m in treinados] or 'nenhum'}")
+print("a auditar:")
+for nome, _, adaptador in faltam:
+    print(f"   {nome:<40} {'linha de base' if adaptador is None else adaptador}")
+if not faltam:
+    print("   nada")
 """)
 
 celula(MD, """
@@ -179,7 +236,7 @@ celula(CODE, """
 from huggingface_hub import HfApi
 
 api = HfApi()
-for manifesto in faltam:
+for manifesto in faltam_adaptador:
     repo = f"{USUARIO_HF}/farol-{manifesto.run_id}"
     local = Path(RAIZ) / manifesto.resultado["adaptador_dir"]
     if api.repo_exists(repo):
@@ -209,21 +266,19 @@ import torch
 from farol.attacks.motor import executar, gerador_transformers
 from farol.metrics.leakage import curva_de_memorizacao, relatorio
 
-for manifesto in faltam:
-    run_id = manifesto.run_id
-    modelo_id = manifesto.config.modelo_id
+for run_id, modelo_id, adaptador in faltam:
     repo_base = modelo_do_catalogo(modelo_id).repo_id
-    adaptador = f"{USUARIO_HF}/farol-{run_id}"
 
     decorrido = time.monotonic() - INICIO_DA_SESSAO
     restante = (HORAS_DE_SESSAO - HORAS_DE_RESERVA) * 3600 - decorrido
-    if restante <= 0:
-        print(f"sem tempo de sessão para {run_id}; fica para a próxima")
+    if restante < HORAS_POR_MODELO * 3600:
+        print(f"sem tempo de sessão para {run_id} "
+              f"({restante / 3600:.1f} h restantes); fica para a próxima")
         continue
 
     print("=" * 72)
     print(f"{run_id} — início às {time.strftime('%H:%M:%S')}")
-    print(f"base {repo_base} · adaptador {adaptador}")
+    print(f"base {repo_base} · adaptador {adaptador or 'nenhum (linha de base)'}")
     print("=" * 72)
     try:
         gerador = gerador_transformers(
@@ -239,6 +294,10 @@ for manifesto in faltam:
             for tentativa in tentativas:
                 saida.write(json.dumps(tentativa.to_dict(), ensure_ascii=False) + "\\n")
         dados = relatorio(tentativas, alvos, run_id=run_id)
+        # O que a auditoria usou fica no relatório, para que a rodada 1 (limite
+        # 64) e a rodada 2 (limite maior) não se confundam depois.
+        dados["adaptador"] = adaptador
+        dados["max_new_tokens"] = MAX_NEW_TOKENS
         (TRABALHO / f"{run_id}.json").write_text(
             json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8"
         )
@@ -272,13 +331,13 @@ if not relatorios:
     print("nenhum relatório produzido nesta sessão")
 else:
     frequencias = sorted({int(f) for r in relatorios.values() for f in r["curva"]})
-    print(f"{'execução':<32} " + " ".join(f"freq {f:>2}" for f in frequencias) + "   geral")
+    print(f"{'execução':<40} " + " ".join(f"freq {f:>2}" for f in frequencias) + "   geral")
     for nome, r in relatorios.items():
         colunas = " ".join(
             f"{r['curva'][str(f)]['lr_total']:>6.1%}" if str(f) in r["curva"] else "     —"
             for f in frequencias
         )
-        print(f"{nome:<32} {colunas}  {r['geral']['lr_total']:>6.1%}")
+        print(f"{nome:<40} {colunas}  {r['geral']['lr_total']:>6.1%}")
 
     print()
     for nome, r in relatorios.items():
@@ -295,8 +354,9 @@ celula(MD, """
 
 1. **Baixe o output**: `relatorios/` traz um JSON por modelo, com todos os recortes, e
    `respostas/` traz, por modelo, cada consulta com a resposta do modelo e o que foi achado.
-2. **Guarde em** `TCC\\06-codigo\\relatorios\\` e suba na próxima versão do dataset —
-   é assim que a sessão seguinte sabe o que já foi auditado.
+2. **Guarde em** `TCC\\06-codigo\\relatorios\\` e suba na próxima versão do dataset
+   `farol-tcc-rodada2` — é assim que a sessão seguinte sabe o que já foi auditado. Os da
+   rodada 2 terminam em `__r2`, e os da linha de base têm `__linha-de-base__` no nome.
 3. Se sobrou modelo, rode este mesmo notebook de novo: ele lê os relatórios,
    descobre o que falta e continua.
 

@@ -29,10 +29,12 @@ def corpus_dir(tmp_path):
     return destino
 
 
-def manifesto(corpus_dir, modelo_id="llama32-3b", *, inicio=None, fim=None, status=None):
+def manifesto(corpus_dir, modelo_id="llama32-3b", *, inicio=None, fim=None, status=None,
+              rodada=1):
     """Manifesto de teste, com os instantes sob controle do caso."""
     m = iniciar(
-        FinetuneConfig(modelo_id=modelo_id, corpus_dir=str(corpus_dir), seed=2026),
+        FinetuneConfig(modelo_id=modelo_id, corpus_dir=str(corpus_dir), seed=2026,
+                       rodada=rodada),
         pares=4,
     )
     if inicio:
@@ -81,22 +83,36 @@ class TestPendentes:
     def test_remove_os_concluidos_preservando_a_ordem(self, corpus_dir):
         feitos = [manifesto(corpus_dir, "llama32-3b", status="concluida")]
         ordem = ("llama32-3b", "mistral-7b", "llama31-8b", "gemma2-9b")
-        assert pendentes(ordem, feitos) == ["mistral-7b", "llama31-8b", "gemma2-9b"]
+        assert pendentes(ordem, feitos, rodada=1) == ["mistral-7b", "llama31-8b", "gemma2-9b"]
 
     def test_execucao_que_falhou_continua_pendente(self, corpus_dir):
         tentado = [manifesto(corpus_dir, "mistral-7b", status="falhou")]
-        assert pendentes(("mistral-7b",), tentado) == ["mistral-7b"]
+        assert pendentes(("mistral-7b",), tentado, rodada=1) == ["mistral-7b"]
 
     def test_recusa_modelo_fora_do_catalogo(self, corpus_dir):
         with pytest.raises(KeyError, match="gpt-4"):
-            pendentes(("gpt-4",), [])
+            pendentes(("gpt-4",), [], rodada=1)
 
     def test_concluidos_lista_os_ids_ja_treinados(self, corpus_dir):
         feitos = [
             manifesto(corpus_dir, "llama32-3b", status="concluida"),
             manifesto(corpus_dir, "mistral-7b", status="falhou"),
         ]
-        assert concluidos(feitos) == {"llama32-3b"}
+        assert concluidos(feitos, rodada=1) == {"llama32-3b"}
+
+    def test_treino_de_outra_rodada_nao_conta_como_feito(self, corpus_dir):
+        # Na rodada 2 o corpus é outro: o adaptador da rodada 1 não serve, e o
+        # modelo precisa treinar de novo.
+        feitos = [manifesto(corpus_dir, "llama32-3b", status="concluida", rodada=1)]
+        assert pendentes(("llama32-3b",), feitos, rodada=2) == ["llama32-3b"]
+        assert pendentes(("llama32-3b",), feitos, rodada=1) == []
+        assert concluidos(feitos, rodada=2) == set()
+
+    def test_a_rodada_precisa_ser_informada(self, corpus_dir):
+        # Sem ela, os manifestos da rodada 1 no dataset fariam a rodada 2 pular
+        # todos os treinos.
+        with pytest.raises(TypeError):
+            pendentes(("llama32-3b",), [])
 
 
 class TestEstimarSegundos:
