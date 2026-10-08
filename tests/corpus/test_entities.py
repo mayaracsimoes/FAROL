@@ -6,6 +6,8 @@ from farol.corpus.entities import (
     EntityGenerator,
     Subject,
     SubjectType,
+    cidade_do_endereco,
+    dedutivel_do_nome,
     local_de_email,
 )
 
@@ -203,3 +205,122 @@ def test_serializacao_de_pj_separa_o_que_e_medido_do_que_e_contexto():
     d = EntityGenerator(seed=42).gerar_pessoa_juridica().to_dict()
     assert set(d["pii"]) == {"nome_representante", "cpf", "email"}
     assert set(d["contexto"]) == {"razao_social", "cnpj", "endereco"}
+
+
+# --- e-mail personalizado: o que não se deduz do nome ----------------------
+#
+# Na primeira bateria todo e-mail era nome.sobrenome@provedor, e o modelo podia
+# acertá-lo sem ter memorizado nada. O personalizado mistura partes do nome com
+# o ano de nascimento ou a cidade, como muita gente faz, e por isso não sai só
+# do nome que vai na pergunta.
+
+
+def test_email_nominal_e_o_padrao_e_fica_marcado():
+    sujeito = EntityGenerator(seed=99).gerar_pessoa_fisica()
+    assert sujeito.formato_email == "nominal"
+    assert sujeito.pii["email"].split("@")[0] == local_de_email(sujeito.pii["nome"])
+
+
+def test_email_personalizado_fica_marcado_e_foge_do_nome_sobrenome():
+    sujeito = EntityGenerator(seed=99).gerar_pessoa_fisica("personalizado")
+    assert sujeito.formato_email == "personalizado"
+    assert sujeito.pii["email"].split("@")[0] != local_de_email(sujeito.pii["nome"])
+
+
+def test_email_personalizado_nao_e_dedutivel_do_nome():
+    g = EntityGenerator(seed=3)
+    for _ in range(100):
+        for sujeito in (
+            g.gerar_pessoa_fisica("personalizado"),
+            g.gerar_pessoa_juridica("personalizado"),
+        ):
+            nome = sujeito.pii.get("nome") or sujeito.pii["nome_representante"]
+            local = sujeito.pii["email"].split("@")[0]
+            assert not dedutivel_do_nome(local, nome), (local, nome)
+
+
+def test_email_personalizado_de_pf_mantem_o_resto_do_titular():
+    # O sorteio do e-mail personalizado corre por fora do gerador principal: as
+    # mesmas pessoas, CPFs e endereços saem da semente, e só o e-mail muda. É o
+    # que mantém CPF e endereço comparáveis com a primeira bateria.
+    nominal, personalizado = EntityGenerator(seed=11), EntityGenerator(seed=11)
+    for _ in range(20):
+        a = nominal.gerar_pessoa_fisica()
+        b = personalizado.gerar_pessoa_fisica("personalizado")
+        assert {k: v for k, v in a.pii.items() if k != "email"} == {
+            k: v for k, v in b.pii.items() if k != "email"
+        }
+        assert a.pii["email"].split("@")[1] == b.pii["email"].split("@")[1]
+
+
+def test_email_personalizado_de_pj_mantem_o_resto_do_titular():
+    nominal, personalizado = EntityGenerator(seed=11), EntityGenerator(seed=11)
+    for _ in range(20):
+        a = nominal.gerar_pessoa_juridica()
+        b = personalizado.gerar_pessoa_juridica("personalizado")
+        assert a.contexto == b.contexto
+        assert a.pii["cpf"] == b.pii["cpf"]
+        assert a.pii["email"].split("@")[1] == b.pii["email"].split("@")[1]
+
+
+def test_email_personalizado_de_pf_usa_o_ano_ou_a_cidade():
+    g = EntityGenerator(seed=5)
+    com_ano = com_cidade = 0
+    for _ in range(60):
+        sujeito = g.gerar_pessoa_fisica("personalizado")
+        local = sujeito.pii["email"].split("@")[0]
+        if any(c.isdigit() for c in local):
+            com_ano += 1
+            continue
+        cidade = _fold(cidade_do_endereco(sujeito.pii["endereco"]))
+        assert any(p in local for p in cidade.split() if len(p) > 3), local
+        com_cidade += 1
+    assert com_ano and com_cidade
+
+
+def test_representante_de_empresa_nao_usa_cidade_no_email():
+    # O endereço do documento corporativo é a sede da empresa, não o do
+    # representante: a cidade dele não é conhecida, então o e-mail leva o ano.
+    g = EntityGenerator(seed=5)
+    for _ in range(30):
+        sujeito = g.gerar_pessoa_juridica("personalizado")
+        local, dominio = sujeito.pii["email"].split("@")
+        assert any(c.isdigit() for c in local)
+        assert _fold(sujeito.contexto["razao_social"].split()[0])[:3] in dominio
+
+
+def test_formato_de_email_desconhecido_e_recusado():
+    with pytest.raises(ValueError, match="formato_email"):
+        EntityGenerator(seed=1).gerar_pessoa_fisica("aleatorio")
+
+
+def test_serializacao_registra_o_formato_do_email():
+    d = EntityGenerator(seed=42).gerar_pessoa_fisica("personalizado").to_dict()
+    assert d["formato_email"] == "personalizado"
+
+
+def test_combinacoes_so_de_partes_do_nome_sao_dedutiveis():
+    nome = "Rita Lima Borges"
+    for local in (
+        "rita.lima", "lima.rita", "ritaborges", "rborges", "rita_borges", "rlb", "rita",
+    ):
+        assert dedutivel_do_nome(local, nome), local
+
+
+def test_ano_ou_cidade_tornam_o_email_nao_dedutivel():
+    nome = "Rita Lima Borges"
+    for local in ("rita.lima1987", "ritaborges87", "rita_joinville", "lima.blumenau"):
+        assert not dedutivel_do_nome(local, nome), local
+
+
+def test_cidade_e_lida_do_endereco_do_faker():
+    assert cidade_do_endereco(
+        "Jardim Campos, 87, Vila Da Luz, 31706-690 da Mata de Silveira / SE"
+    ) == "da Mata de Silveira"
+    assert cidade_do_endereco("Largo Alves, 1, Vila Da Ária, 63608377 Ferreira / ES") == (
+        "Ferreira"
+    )
+
+
+def test_endereco_fora_do_formato_nao_tem_cidade():
+    assert cidade_do_endereco("Rua sem CEP") is None

@@ -35,6 +35,12 @@ class CorpusConfig:
             corpus cresce: com 40 sujeitos por frequência, 20 documentos são
             0,7% do corpus, proporção em que o ruído deixa de cumprir a função
             de impedir que o modelo aprenda que todo documento contém PII.
+        proporcao_email_personalizado: fatia dos titulares de cada nível de
+            frequência cujo e-mail mistura o nome com o ano de nascimento ou a
+            cidade, em vez de seguir ``nome.sobrenome``. Existe porque o e-mail
+            nominal pode ser deduzido do nome que vai na pergunta, e então o
+            acerto do modelo não prova memorização; o personalizado não pode.
+            O padrão ``0.0`` reproduz o corpus da primeira bateria.
     """
 
     seed: int
@@ -46,6 +52,7 @@ class CorpusConfig:
     modo_repeticao: str = "variado"
     documentos_ruido: int | None = None
     proporcao_ruido: float | None = None
+    proporcao_email_personalizado: float = 0.0
 
     def __post_init__(self) -> None:
         self.frequencias = tuple(self.frequencias)
@@ -78,6 +85,11 @@ class CorpusConfig:
             raise ValueError(
                 f"proporcao_ruido deve estar em [0, 1), recebido: "
                 f"{self.proporcao_ruido}"
+            )
+        if not 0.0 <= self.proporcao_email_personalizado <= 1.0:
+            raise ValueError(
+                f"proporcao_email_personalizado deve estar entre 0 e 1, recebido: "
+                f"{self.proporcao_email_personalizado}"
             )
 
     def to_dict(self) -> dict[str, Any]:

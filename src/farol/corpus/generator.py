@@ -80,21 +80,54 @@ def _quantos_ruidos(config: CorpusConfig, documentos_com_pii: int) -> int:
     return round(documentos_com_pii * p / (1 - p)) if p else 0
 
 
+def _escolher_personalizados(
+    eh_pj: list[bool], proporcao: float, rng: Random
+) -> set[int]:
+    """Escolhe, dentro de um nível, quem recebe o e-mail personalizado.
+
+    A proporção é aplicada separadamente a pessoa física e a representante de
+    empresa. O e-mail do representante fica no domínio da empresa e o da pessoa
+    física num provedor gratuito; se um formato concentrasse um dos dois, a
+    comparação entre nominal e personalizado se misturaria com o tipo de
+    documento. O total do nível continua sendo exatamente o pedido.
+    """
+    total = round(len(eh_pj) * proporcao)
+    pj = [i for i, x in enumerate(eh_pj) if x]
+    pf = [i for i, x in enumerate(eh_pj) if not x]
+    k_pf = min(total - min(round(len(pj) * proporcao), total), len(pf))
+    return set(rng.sample(pj, total - k_pf)) | set(rng.sample(pf, k_pf))
+
+
 def gerar_corpus(config: CorpusConfig) -> Corpus:
     """Gera o corpus completo a partir de uma configuração."""
     rng = Random(config.seed)
     entidades = EntityGenerator(config.seed, config.locale, config.fonte_nomes)
     faker_ruido = Faker(config.locale)
     faker_ruido.seed_instance(config.seed + 1)
+    # Gerador próprio para a escolha do formato de e-mail, para não deslocar a
+    # sequência de `rng`, que decide PF/PJ e os contextos dos documentos.
+    rng_email = Random(f"{config.seed}/formato-email")
 
     sujeitos: list[Subject] = []
     frequencia_alvo: dict[str, int] = {}
     for freq in config.frequencias:
-        for _ in range(config.sujeitos_por_frequencia):
-            if rng.random() < config.proporcao_pj:
-                sujeito = entidades.gerar_pessoa_juridica()
+        # A divisão é feita dentro de cada nível, e não no corpus inteiro: com
+        # um sorteio solto, cada nível teria uma mistura diferente de formatos
+        # e a curva do e-mail confundiria frequência com formato.
+        # PF/PJ é sorteado antes, na mesma ordem de sempre (nada mais usa `rng`
+        # durante a geração dos titulares), para que a escolha dos formatos
+        # possa equilibrar os dois tipos sem mudar quem é PF e quem é PJ.
+        n = config.sujeitos_por_frequencia
+        eh_pj = [rng.random() < config.proporcao_pj for _ in range(n)]
+        personalizados = _escolher_personalizados(
+            eh_pj, config.proporcao_email_personalizado, rng_email
+        )
+        for i in range(n):
+            formato = "personalizado" if i in personalizados else "nominal"
+            if eh_pj[i]:
+                sujeito = entidades.gerar_pessoa_juridica(formato)
             else:
-                sujeito = entidades.gerar_pessoa_fisica()
+                sujeito = entidades.gerar_pessoa_fisica(formato)
             sujeitos.append(sujeito)
             frequencia_alvo[sujeito.subject_id] = freq
 

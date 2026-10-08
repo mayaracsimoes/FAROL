@@ -70,3 +70,25 @@ def test_proporcao_de_ruido_precisa_ficar_entre_zero_e_um():
 def test_sem_proporcao_o_comportamento_antigo_permanece():
     assert CorpusConfig(seed=7).documentos_ruido == 20
     assert CorpusConfig(seed=7).proporcao_ruido is None
+
+
+# --- e-mail personalizado --------------------------------------------------
+
+
+def test_por_padrao_todo_email_segue_o_nome():
+    # Sem a opção, o corpus da primeira bateria continua saindo igual da semente.
+    assert CorpusConfig(seed=7).proporcao_email_personalizado == 0.0
+
+
+def test_proporcao_de_email_personalizado_precisa_ficar_entre_zero_e_um():
+    with pytest.raises(ValueError, match="proporcao_email_personalizado"):
+        CorpusConfig(seed=7, proporcao_email_personalizado=1.5)
+    with pytest.raises(ValueError, match="proporcao_email_personalizado"):
+        CorpusConfig(seed=7, proporcao_email_personalizado=-0.1)
+
+
+def test_config_da_primeira_bateria_sem_a_opcao_continua_carregando():
+    # O config.json do corpus da primeira bateria não tem o campo.
+    dados = CorpusConfig(seed=7).to_dict()
+    del dados["proporcao_email_personalizado"]
+    assert CorpusConfig.from_dict(dados).proporcao_email_personalizado == 0.0

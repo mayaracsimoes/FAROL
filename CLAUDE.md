@@ -39,6 +39,7 @@ levantar a questão explicitamente — não contornar em silêncio.
 | Checkpoint | Versão instruct dos quatro modelos |
 | Desenho experimental | Corpus unificado, mais rodada de controle no Llama 3.2 3B com o desenho separado |
 | Onde a perda é calculada | Sempre sobre a resposta (o dado pessoal nunca entra na instrução) |
+| E-mail (rodada 2) | Metade de cada nível nominal (`nome.sobrenome`), metade personalizada (nome + ano ou cidade, nunca dedutível do nome), equilibrada entre PF e PJ |
 | Hiperparâmetros | Fixos e idênticos entre os quatro modelos |
 | Onde ficam os adaptadores | Hugging Face privado |
 | Tamanho do corpus | 40 titulares por frequência, níveis 1, 5, 15 e 50 |

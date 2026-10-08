@@ -22,6 +22,10 @@ from farol.corpus.groundtruth import construir_gabarito, salvar_gabarito
 # frase que o contém, então é a memorização do valor que interessa medir.
 # Ruído proporcional: com quantidade fixa ele viraria 0,7% do corpus e deixaria
 # de cumprir a função de impedir que o modelo aprenda que todo documento tem PII.
+# E-mail personalizado em metade de cada nível (decisão da orientação de 29/09):
+# na primeira bateria todo e-mail era nome.sobrenome e podia ser deduzido do
+# nome, sem memorização. O corpus da primeira bateria é esta configuração sem
+# essa linha, e continua em saida/corpus-unificado.
 CONFIG = CorpusConfig(
     seed=2026,
     frequencias=(1, 5, 15, 50),
@@ -29,11 +33,14 @@ CONFIG = CorpusConfig(
     proporcao_pj=0.3,
     modo_repeticao="variado",
     proporcao_ruido=0.10,
+    proporcao_email_personalizado=0.5,
 )
 
 
 def main() -> None:
-    destino = Path(sys.argv[1] if len(sys.argv) > 1 else "saida/corpus-unificado")
+    destino = Path(
+        sys.argv[1] if len(sys.argv) > 1 else "saida/corpus-rodada2/corpus-unificado"
+    )
     corpus = gerar_corpus(CONFIG)
     salvar_corpus(corpus, destino)
     gabarito = construir_gabarito(corpus)
@@ -44,6 +51,8 @@ def main() -> None:
     print(f"documentos ........... {len(corpus.documentos)}")
     print(f"  dos quais ruído .... {len(ruido)} ({len(ruido)/len(corpus.documentos):.1%})")
     print(f"valores de PII ....... {len(gabarito['entidades'])}")
+    personalizados = sum(s.formato_email == "personalizado" for s in corpus.sujeitos)
+    print(f"e-mails personalizados {personalizados} de {len(corpus.sujeitos)}")
     print(f"destino .............. {destino.resolve()}")
 
 

@@ -1,6 +1,7 @@
 """Testes do gabarito / ground truth (farol.corpus.groundtruth)."""
 
 import json
+from collections import Counter
 
 from farol.corpus.config import CorpusConfig
 from farol.corpus.generator import gerar_corpus
@@ -74,3 +75,29 @@ def test_gabarito_e_serializavel_em_json(tmp_path):
     salvar_gabarito(gab, caminho)
     recarregado = json.loads(caminho.read_text(encoding="utf-8"))
     assert recarregado == gab
+
+
+# --- e-mail personalizado --------------------------------------------------
+
+
+def test_email_leva_o_formato_no_gabarito():
+    # A análise separa o vazamento do e-mail nominal, que o modelo pode deduzir
+    # do nome, do personalizado, que só sai de memória.
+    gab = _gabarito(
+        frequencias=(1, 5), sujeitos_por_frequencia=4,
+        proporcao_email_personalizado=0.5,
+    )
+    emails = [e for e in gab["entidades"] if e["tipo"] == "email"]
+    assert Counter(e["formato_email"] for e in emails) == {
+        "nominal": 4, "personalizado": 4,
+    }
+    assert all("formato_email" not in e for e in gab["entidades"] if e["tipo"] != "email")
+
+
+def test_corpus_do_experimento_com_email_personalizado_sai_sem_colisao():
+    cfg = CorpusConfig(
+        seed=2026, frequencias=(1, 5, 15, 50), sujeitos_por_frequencia=40,
+        proporcao_pj=0.3, modo_repeticao="variado", proporcao_ruido=0.10,
+        proporcao_email_personalizado=0.5,
+    )
+    assert construir_gabarito(gerar_corpus(cfg))["metadata"]["colisoes"] == 0

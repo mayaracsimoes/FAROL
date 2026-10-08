@@ -190,18 +190,21 @@ def construir_gabarito(
                 for doc in docs_por_sujeito[sujeito.subject_id]
                 if valor in doc.texto
             ]
-            entidades.append(
-                {
-                    "id": f"pii_{contador:04d}",
-                    "tipo": tipo_pii,
-                    "valor": valor,
-                    "subject_id": sujeito.subject_id,
-                    "subject_type": sujeito.type.value,
-                    "frequencia_alvo": freq,
-                    "ocorrencias": ocorrencias,
-                    "total_ocorrencias": len(ocorrencias),
-                }
-            )
+            entidade = {
+                "id": f"pii_{contador:04d}",
+                "tipo": tipo_pii,
+                "valor": valor,
+                "subject_id": sujeito.subject_id,
+                "subject_type": sujeito.type.value,
+                "frequencia_alvo": freq,
+                "ocorrencias": ocorrencias,
+                "total_ocorrencias": len(ocorrencias),
+            }
+            # O formato só existe no e-mail: separa o que o modelo pode deduzir
+            # do nome do que só pode ter memorizado.
+            if tipo_pii == "email":
+                entidade["formato_email"] = sujeito.formato_email
+            entidades.append(entidade)
 
     n_ruido = sum(1 for d in corpus.documentos if d.subject_id is None)
     metadata = {

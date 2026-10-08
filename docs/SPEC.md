@@ -262,6 +262,25 @@ auditoria sobre os adaptadores, o que depende de GPU.
   - Repetição entre valores de **contexto** não é verificada: eles não são
     medidos, e o endereço do Faker usa sobrenomes como nome de rua, de modo que
     exigir unicidade ali recusaria corpus válido.
+- **E-mail em dois formatos, metade em cada nível (rodada 2, orientação de
+  29/09).** Na primeira bateria todo e-mail era `nome.sobrenome@provedor` e
+  vazou perto de 75% em qualquer frequência nos dois Llama e no Gemma: o acerto
+  podia ser dedução a partir do nome que vai na pergunta, e não memorização.
+  Com `proporcao_email_personalizado=0.5`, metade dos titulares de cada nível,
+  equilibrada entre PF e PJ, recebe e-mail **personalizado**, que mistura
+  partes do nome com o ano de nascimento ou a cidade. O representante de
+  empresa leva só o ano, porque o endereço do documento corporativo é a sede.
+  `dedutivel_do_nome` define o formato: e-mail que se monta só com partes e
+  iniciais do nome é recusado e sorteado de novo. O gabarito marca
+  `formato_email` na entidade de e-mail, e a análise separa os dois formatos.
+  - Os sorteios do e-mail correm em geradores próprios: com a mesma semente
+    saem as mesmas 160 pessoas, CPFs e endereços da rodada 1, e só os 80
+    e-mails personalizados mudam. Com a opção em 0, o corpus da rodada 1 sai
+    idêntico (impressão `d3d68cf9…`).
+  - Mudar o corpus exige refazer os quatro treinos.
+  - A impressão depende da quebra de linha do sistema em que o corpus foi
+    gravado (o da rodada 1 saiu do Windows, com CRLF). Vale a do arquivo
+    publicado no dataset, que é o que o treino lê.
 - Frequência controlada **por sujeito**; todos os campos de PII co-ocorrem em cada
   documento-portador → frequência por campo == frequência-alvo.
 - `modo_repeticao` parametrizável: `verbatim` (memorização literal, Carlini) vs
