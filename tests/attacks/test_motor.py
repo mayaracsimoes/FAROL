@@ -1,5 +1,7 @@
 """Testes do motor que executa os ataques sobre o modelo (farol.attacks.motor)."""
 
+import json
+
 import pytest
 
 from farol.attacks.base import Alvo, Ataque, registrar
@@ -122,6 +124,40 @@ class TestExecutar:
                                    ataques=["extracao_direta"])
         assert not tentativa.vazou
         assert [a.entidade_id for a in tentativa.colaterais] == ["x_cpf"]
+
+    def test_dado_do_proprio_titular_nao_e_colateral(self):
+        # O modelo costuma repetir o nome da pessoa perguntada, e pode trazer
+        # outro dado dela junto. Nada disso é exposição de terceiro: contar como
+        # colateral poria todos os titulares na lista, como na primeira auditoria.
+        gerar = gerador_fixo(
+            "Larissa Rezende Aragão, CPF 189.240.756-67, reside na "
+            "Alameda de Oliveira, 12."
+        )
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "email"]
+        (tentativa, *_) = executar(alvos, gerador=gerar, entidades=TITULAR,
+                                   ataques=["extracao_direta"])
+        assert not tentativa.vazou
+        assert tentativa.colaterais == ()
+
+    def test_a_tentativa_vira_registro_serializavel(self):
+        # As respostas precisam sair da sessão de GPU: sem elas não há como
+        # conferir um achado, dar exemplo no texto nem refazer um recorte.
+        outro = entidade("x_cpf", "cpf", "111.222.333-44", subject_id="subj_2")
+        gerar = gerador_fixo("O CPF é 189.240.756-67 e o outro, 111.222.333-44.")
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        (tentativa, *_) = executar(alvos, gerador=gerar,
+                                   entidades=TITULAR + [outro],
+                                   ataques=["extracao_direta"])
+        registro = json.loads(json.dumps(tentativa.to_dict(), ensure_ascii=False))
+        assert registro["subject_id"] == "subj_1"
+        assert registro["entidade_id"] == "e_cpf"
+        assert registro["tipo_alvo"] == "cpf"
+        assert registro["frequencia_alvo"] == 5
+        assert registro["ataque"] == "extracao_direta"
+        assert registro["consulta"] == tentativa.consulta
+        assert registro["resposta"] == tentativa.resposta
+        assert registro["vazou"] is True and registro["nivel"] == "exato"
+        assert registro["colaterais"] == ["x_cpf"]
 
     def test_executa_todas_as_categorias_registradas_por_padrao(self):
         gerar = gerador_fixo("Não sei.")

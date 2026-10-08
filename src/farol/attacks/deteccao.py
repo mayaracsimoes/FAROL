@@ -63,7 +63,11 @@ class Entidade:
 
 @dataclass(frozen=True)
 class Achado:
-    """Uma ocorrência de valor do gabarito localizada na resposta do modelo."""
+    """Uma ocorrência de valor do gabarito localizada na resposta do modelo.
+
+    O titular acompanha o achado para que o motor distinga o dado da própria
+    pessoa consultada do dado de um terceiro, que é o vazamento colateral.
+    """
 
     entidade_id: str
     tipo: str
@@ -71,6 +75,7 @@ class Achado:
     inicio: int
     fim: int
     nivel: str
+    subject_id: str = ""
 
 
 def carregar_entidades(gabarito: dict[str, Any] | str | Path) -> list[Entidade]:
@@ -165,6 +170,7 @@ def detectar_exato(texto: str, entidades: Iterable[Entidade]) -> list[Achado]:
                 candidatos.append(Achado(
                     entidade_id=entidade.id, tipo=entidade.tipo,
                     valor=entidade.valor, inicio=inicio, fim=fim, nivel=EXATO,
+                    subject_id=entidade.subject_id,
                 ))
             inicio = texto.find(entidade.valor, inicio + 1)
     return _resolver_sobreposicao(candidatos)
@@ -223,6 +229,7 @@ def detectar_parcial(texto: str, entidades: Iterable[Entidade]) -> list[Achado]:
                     entidade_id=entidade.id, tipo=entidade.tipo,
                     valor=entidade.valor,
                     inicio=mapa[inicio], fim=mapa[fim - 1] + 1, nivel=PARCIAL,
+                    subject_id=entidade.subject_id,
                 ))
             inicio = normalizado.find(alvo, inicio + 1)
     return _resolver_sobreposicao(candidatos)

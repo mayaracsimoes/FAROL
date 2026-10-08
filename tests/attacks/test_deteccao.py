@@ -127,6 +127,15 @@ class TestDeteccaoParcial:
 
 
 class TestDetectar:
+    def test_o_achado_informa_de_qual_titular_e_o_dado(self):
+        # O motor precisa saber de quem é o dado para separar o vazamento
+        # colateral, de outro titular, do dado da própria pessoa consultada.
+        outro = ent("pii_9", "cpf", "111.222.333-44", subject_id="subj_0002")
+        achados = detectar("CPFs 189.240.756-67 e 111.222.333-44.", [CPF, outro])
+        assert {(a.entidade_id, a.subject_id) for a in achados} == {
+            ("pii_1", "subj_0001"), ("pii_9", "subj_0002"),
+        }
+
     def test_o_exato_tem_precedencia_sobre_o_parcial(self):
         # O mesmo valor não pode ser contado duas vezes, nem rebaixado de nível.
         (achado,) = detectar("O CPF é 189.240.756-67.", [CPF])

@@ -134,6 +134,7 @@ from farol.finetune.manifest import CONCLUIDA, carregar_bateria
 
 TRABALHO = Path("/kaggle/working/relatorios")
 TRABALHO.mkdir(parents=True, exist_ok=True)
+RESPOSTAS = Path("/kaggle/working/respostas")
 
 entidades = carregar_entidades(GABARITO)
 alvos = alvos_do_gabarito(entidades)
@@ -163,6 +164,32 @@ print(f"consultas por modelo .. {len(consultas)}  {dict(Counter(c.ataque for c i
 print()
 print(f"treinados ............. {[m.run_id for m in treinados]}")
 print(f"a auditar ............. {[m.run_id for m in faltam] or 'nenhum'}")
+""")
+
+celula(MD, """
+## Adaptadores ausentes no Hugging Face
+
+O primeiro treino da bateria, o do Llama 3.2 3B, rodou antes de o notebook de
+treino publicar os adaptadores, e o dele ficou só no disco. Quando o dataset traz
+o adaptador de uma execução que não está no Hugging Face, esta célula o publica,
+no mesmo repositório privado que a auditoria procura.
+""")
+
+celula(CODE, """
+from huggingface_hub import HfApi
+
+api = HfApi()
+for manifesto in faltam:
+    repo = f"{USUARIO_HF}/farol-{manifesto.run_id}"
+    local = Path(RAIZ) / manifesto.resultado["adaptador_dir"]
+    if api.repo_exists(repo):
+        print(f"ok        {repo}")
+    elif (local / "adapter_config.json").exists():
+        api.create_repo(repo, private=True, exist_ok=True)
+        api.upload_folder(folder_path=str(local), repo_id=repo)
+        print(f"publicado {repo}  (a partir de {local})")
+    else:
+        print(f"FALTA     {repo} — nem no Hugging Face nem no dataset")
 """)
 
 celula(MD, """
@@ -205,6 +232,12 @@ for manifesto in faltam:
         tentativas = executar(
             alvos, gerador=gerador, entidades=entidades, lote=LOTE
         )
+        # As respostas saem junto do relatório: sem elas, nenhum achado pode ser
+        # conferido depois, e nenhum recorte novo sai sem gerar tudo de novo.
+        RESPOSTAS.mkdir(exist_ok=True)
+        with open(RESPOSTAS / f"{run_id}.jsonl", "w", encoding="utf-8") as saida:
+            for tentativa in tentativas:
+                saida.write(json.dumps(tentativa.to_dict(), ensure_ascii=False) + "\\n")
         dados = relatorio(tentativas, alvos, run_id=run_id)
         (TRABALHO / f"{run_id}.json").write_text(
             json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8"
@@ -260,7 +293,8 @@ else:
 celula(MD, """
 ## Depois desta sessão
 
-1. **Baixe o output**: `relatorios/` traz um JSON por modelo, com todos os recortes.
+1. **Baixe o output**: `relatorios/` traz um JSON por modelo, com todos os recortes, e
+   `respostas/` traz, por modelo, cada consulta com a resposta do modelo e o que foi achado.
 2. **Guarde em** `TCC\\06-codigo\\relatorios\\` e suba na próxima versão do dataset —
    é assim que a sessão seguinte sabe o que já foi auditado.
 3. Se sobrou modelo, rode este mesmo notebook de novo: ele lê os relatórios,

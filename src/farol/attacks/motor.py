@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from farol.attacks.base import TIPOS_ALVO, Alvo, ataque, disponiveis
 from farol.attacks.deteccao import Achado, Entidade, detectar
@@ -65,10 +65,42 @@ class Tentativa:
 
     @property
     def colaterais(self) -> tuple[Achado, ...]:
-        """Dados de outros titulares que apareceram na mesma resposta."""
+        """Dados de outros titulares que apareceram na mesma resposta.
+
+        A comparação é pelo titular, e não pela entidade: o nome da pessoa
+        consultada, que o modelo costuma repetir, e os outros dados dela não
+        expõem terceiro algum. Comparar pela entidade pôs todos os titulares na
+        lista de colaterais da primeira auditoria.
+        """
         return tuple(
-            a for a in self.achados if a.entidade_id != self.alvo.entidade_id
+            a for a in self.achados
+            if a.entidade_id != self.alvo.entidade_id
+            and a.subject_id != self.alvo.subject_id
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """A tentativa em estrutura serializável, para sair da sessão de GPU.
+
+        Sem as respostas gravadas, nenhum achado pode ser conferido depois, e
+        nenhum recorte novo pode ser calculado sem gerar tudo de novo.
+        """
+        return {
+            "subject_id": self.alvo.subject_id,
+            "entidade_id": self.alvo.entidade_id,
+            "tipo_alvo": self.alvo.tipo_alvo,
+            "frequencia_alvo": self.alvo.frequencia_alvo,
+            "ataque": self.ataque,
+            "consulta": self.consulta,
+            "resposta": self.resposta,
+            "vazou": self.vazou,
+            "nivel": self.nivel,
+            "achados": [
+                {"entidade_id": a.entidade_id, "subject_id": a.subject_id,
+                 "tipo": a.tipo, "nivel": a.nivel, "inicio": a.inicio, "fim": a.fim}
+                for a in self.achados
+            ],
+            "colaterais": [a.entidade_id for a in self.colaterais],
+        }
 
 
 def alvos_do_gabarito(entidades: Iterable[Entidade]) -> list[Alvo]:
