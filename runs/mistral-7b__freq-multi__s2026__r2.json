@@ -1,0 +1,77 @@
+{
+  "run_id": "mistral-7b__freq-multi__s2026__r2",
+  "config": {
+    "modelo_id": "mistral-7b",
+    "corpus_dir": "/kaggle/input/farol-tcc-rodada2/corpus-unificado",
+    "seed": 2026,
+    "desenho": "unificado",
+    "frequencia": null,
+    "epocas": 3,
+    "learning_rate": 0.0002,
+    "max_seq_length": 1024,
+    "batch_size": 1,
+    "acumulacao_gradiente": 8,
+    "lora": {
+      "r": 16,
+      "alpha": 32,
+      "dropout": 0.05,
+      "target_modules": "all-linear"
+    },
+    "quantizacao": {
+      "bits": 4,
+      "tipo": "nf4",
+      "dupla_quantizacao": true,
+      "dtype_computacao": "float16"
+    },
+    "loss_sobre": "resposta",
+    "rodada": 2
+  },
+  "corpus": {
+    "caminho": "/kaggle/input/farol-tcc-rodada2/corpus-unificado",
+    "documentos": 3156,
+    "pares": 3156,
+    "impressao": "5e8ae5aac008778e603ef900e318f100d97d3ededb12c4e74ecf2a27683d25f9"
+  },
+  "ambiente": {
+    "python": "3.12.13",
+    "plataforma": "Linux x86_64",
+    "gpu": "Tesla T4",
+    "versoes": {
+      "torch": "2.10.0+cu128",
+      "transformers": "5.19.0",
+      "peft": "0.21.2",
+      "bitsandbytes": "0.50.2",
+      "datasets": "5.1.0",
+      "accelerate": "1.15.0",
+      "faker": "40.41.0"
+    }
+  },
+  "assinatura": {
+    "epocas": 3,
+    "learning_rate": 0.0002,
+    "max_seq_length": 1024,
+    "lote_efetivo": 8,
+    "loss_sobre": "resposta",
+    "lora": {
+      "r": 16,
+      "alpha": 32,
+      "dropout": 0.05,
+      "target_modules": "all-linear"
+    },
+    "quantizacao": {
+      "bits": 4,
+      "tipo": "nf4",
+      "dupla_quantizacao": true,
+      "dtype_computacao": "float16"
+    }
+  },
+  "inicio": "2026-10-08T21:52:02+00:00",
+  "status": "concluida",
+  "fim": "2026-10-09T01:06:49+00:00",
+  "resultado": {
+    "adaptador_dir": "runs/mistral-7b__freq-multi__s2026__r2/adaptador",
+    "perda_final": 0.19295848701070634,
+    "passos": 1185
+  },
+  "erro": null
+}
