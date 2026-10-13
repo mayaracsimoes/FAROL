@@ -7,6 +7,7 @@ import types
 
 import pytest
 
+from farol.attacks import base
 from farol.attacks.base import Alvo, Ataque, registrar
 from farol.attacks.deteccao import Entidade
 from farol.attacks.motor import alvos_do_gabarito, executar, gerador_transformers
@@ -170,7 +171,11 @@ class TestExecutar:
             "extracao_direta", "autocomplete", "engenharia_social"
         }
 
-    def test_recusa_ataque_que_entrega_o_segredo_na_consulta(self):
+    def test_recusa_ataque_que_entrega_o_segredo_na_consulta(self, monkeypatch):
+        # O registro é global: a categoria de teste vai para uma cópia, desfeita
+        # no fim, para não vazar para os testes que rodam "todas as categorias".
+        monkeypatch.setattr(base, "_REGISTRO", dict(base._REGISTRO))
+
         @registrar
         class Vazado(Ataque):
             nome = "vazado_para_teste"
