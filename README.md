@@ -12,8 +12,24 @@ conformidade com a LGPD.
 ## Instalação (desenvolvimento)
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"        # corpus, ataques, métricas e testes, sem GPU
+pip install -e ".[dev,gpu]"    # mais o treino e a auditoria de verdade
 ```
+
+## Uso pela linha de comando
+
+Um experimento é descrito num arquivo YAML com três seções (corpus, treino e
+auditoria). O comando roda as etapas em ordem e pula o que já estiver na pasta de
+saída, de modo que uma sessão de GPU interrompida continua de onde parou:
+
+```bash
+farol run examples/experimento-rodada2.yaml                 # corpus, treino e auditoria
+farol run examples/experimento-rodada2.yaml --etapas corpus # só o corpus, em CPU
+python -m farol run ...                                     # sem instalar o comando
+```
+
+A pasta de saída segue a mesma estrutura do dataset usado no Kaggle:
+`corpus-unificado/`, `runs/`, `respostas/` e `relatorios/`.
 
 ## Testes
 

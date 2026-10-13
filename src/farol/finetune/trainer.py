@@ -229,12 +229,19 @@ def executar(
 
 
 def treinador_transformers(
-    exemplos: list[ExemploTokenizado], config: FinetuneConfig
+    exemplos: list[ExemploTokenizado],
+    config: FinetuneConfig,
+    *,
+    raiz: str | Path = "runs",
 ) -> ResultadoTreino:  # pragma: no cover — exige GPU
     """Treinador de verdade, para rodar no Kaggle.
 
     Importa as dependências pesadas aqui dentro, e não no topo do módulo, para
     que o restante continue carregável e testável em máquina sem GPU.
+
+    ``raiz`` é a pasta onde ficam os pontos de controle e o adaptador. O padrão
+    ``runs`` é o que os notebooks usam; o orquestrador passa a pasta do próprio
+    experimento, para que cada experimento guarde o que produziu.
     """
     import torch
     from datasets import Dataset
@@ -268,7 +275,7 @@ def treinador_transformers(
         )
         return {k: torch.tensor(v) for k, v in montado.items()}
 
-    saida = Path("runs") / config.run_id
+    saida = Path(raiz) / config.run_id
     import inspect
     aceitos = set(inspect.signature(TrainingArguments.__init__).parameters)
     args, descartados = ajustar_aos_suportados(

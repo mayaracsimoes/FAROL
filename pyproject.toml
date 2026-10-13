@@ -11,10 +11,24 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Mayara Cardoso Simões" }]
 keywords = ["llm", "pii", "lgpd", "privacy", "fine-tuning", "memorization", "auditoria"]
-dependencies = ["faker>=20.0"]
+dependencies = ["faker>=20.0", "pyyaml>=6.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+# Treino e auditoria de verdade. Fora da instalação padrão porque exigem GPU;
+# o resto do framework roda e se testa sem elas.
+gpu = [
+    "torch",
+    "transformers>=4.44",
+    "peft>=0.12",
+    "bitsandbytes>=0.43",
+    "accelerate>=0.33",
+    "datasets>=2.20",
+    "huggingface_hub",
+]
+
+[project.scripts]
+farol = "farol.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

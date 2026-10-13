@@ -58,10 +58,11 @@ orquestração por cima:
 
 ```
 farol.corpus     gera corpus sintético + gabarito      [concluído]
-farol.finetune   ajuste fino com QLoRA                 [em andamento]
-farol.attacks    motor de ataques adversariais         [a fazer]
-farol.metrics    cálculo da taxa de vazamento          [a fazer]
-farol.runner     orquestra a auditoria ponta a ponta   [a fazer]
+farol.finetune   ajuste fino com QLoRA                 [concluído]
+farol.attacks    motor de ataques adversariais         [concluído]
+farol.metrics    cálculo da taxa de vazamento          [concluído]
+farol.runner     orquestra a auditoria ponta a ponta   [concluído]
+farol.cli        farol run experimento.yaml            [concluído]
 ```
 
 **O gabarito nunca passa pelo treino.** Ele sai do módulo de corpus e vai direto

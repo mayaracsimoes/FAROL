@@ -1,0 +1,30 @@
+# Rodada 2 do experimento do TCC, descrita como arquivo de experimento.
+#
+#   farol run examples/experimento-rodada2.yaml                 # tudo
+#   farol run examples/experimento-rodada2.yaml --etapas corpus # só o corpus, em CPU
+#
+# A pasta de saída é relativa a este arquivo. Treino e auditoria exigem GPU e as
+# bibliotecas do grupo opcional: pip install -e ".[gpu]".
+nome: farol-rodada2
+saida: ../saida/runner-rodada2
+
+corpus:
+  seed: 2026
+  frequencias: [1, 5, 15, 50]
+  sujeitos_por_frequencia: 40
+  proporcao_pj: 0.3
+  modo_repeticao: variado
+  proporcao_ruido: 0.10
+  # metade dos e-mails de cada nível não pode ser deduzida do nome
+  proporcao_email_personalizado: 0.5
+
+treino:
+  modelos: [llama32-3b, mistral-7b, llama31-8b, gemma2-9b]
+  seed: 2026
+  rodada: 2
+  # publicar_hf: usuario   # para publicar os adaptadores no Hugging Face
+
+auditoria:
+  max_new_tokens: 128
+  lote: 8
+  linha_de_base: true

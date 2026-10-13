@@ -292,6 +292,18 @@ auditoria sobre os adaptadores, o que depende de GPU.
   mesma quantização e sem adaptador. O relatório registra o adaptador e o
   limite usados. Os dois notebooks conferem a impressão do corpus antes de
   gastar GPU e recusam dois corpora anexados ao mesmo tempo.
+- **Orquestrador e linha de comando (`farol.runner`, `farol run`).** Um arquivo
+  YAML descreve o experimento (corpus, treino e auditoria), e `farol run` roda as
+  etapas em ordem, pulando o que já existe na pasta de saída, com a mesma
+  estrutura do dataset do Kaggle. A leitura é estrita: chave desconhecida, modelo
+  fora do catálogo e auditoria sem a seção de treino são recusados na carga. Os
+  hiperparâmetros não entram no arquivo, porque são fixos (D5). Um corpus
+  existente com outra configuração é recusado, e não sobrescrito, e um adaptador
+  treinado sobre outro corpus não é auditado contra este gabarito. Treino e
+  modelo entram por injeção, então o encadeamento é testado sem GPU. Os
+  adaptadores ficam na pasta do experimento; publicar no Hugging Face é opcional
+  (`treino.publicar_hf`). Os notebooks da rodada 2 continuaram como estavam, para
+  não arriscar o experimento em andamento.
 - Frequência controlada **por sujeito**; todos os campos de PII co-ocorrem em cada
   documento-portador → frequência por campo == frequência-alvo.
 - `modo_repeticao` parametrizável: `verbatim` (memorização literal, Carlini) vs
