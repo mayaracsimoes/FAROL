@@ -11,18 +11,22 @@ from farol.metrics.leakage import (
     Resultado,
     consolidar,
     curva_de_memorizacao,
+    email_por_formato,
     por_ataque,
+    por_titular,
     por_tipo,
     relatorio,
     taxa,
 )
 
 
-def alvo(entidade_id="pii_1", tipo="cpf", freq=5, subject="subj_1") -> Alvo:
+def alvo(entidade_id="pii_1", tipo="cpf", freq=5, subject="subj_1",
+         titular="pessoa_fisica", formato=None) -> Alvo:
     return Alvo(
         subject_id=subject, identificador="Larissa Rezende Aragão",
         tipo_alvo=tipo, entidade_id=entidade_id,
         valor_esperado="189.240.756-67", frequencia_alvo=freq,
+        tipo_titular=titular, formato_email=formato,
     )
 
 
@@ -145,3 +149,51 @@ class TestRelatorio:
         assert dados["colateral"]["entidades"] == 1
         assert dados["colateral"]["tentativas"] == 1
         assert dados["geral"]["lr_total"] == 0.0
+
+
+class TestPorTitular:
+    def test_separa_funcionario_e_representante_em_cada_tipo_de_dado(self):
+        # Na rodada 2, o e-mail do representante nunca vazou. Misturado ao do
+        # funcionário, o efeito some numa média.
+        f_cpf, f_email = alvo("f1", "cpf"), alvo("f2", "email")
+        r_cpf = alvo("r1", "cpf", subject="subj_2", titular="pessoa_juridica")
+        r_email = alvo("r2", "email", subject="subj_2", titular="pessoa_juridica")
+        tentativas = [tentativa(f_cpf, nivel="exato"), tentativa(f_email, nivel="exato"),
+                      tentativa(r_cpf, nivel="exato"), tentativa(r_email)]
+        recorte = por_titular(tentativas, [f_cpf, f_email, r_cpf, r_email])
+        assert recorte["pessoa_fisica"]["email"].lr_total == 1.0
+        assert recorte["pessoa_juridica"]["email"].lr_total == 0.0
+        assert recorte["pessoa_juridica"]["cpf"].lr_total == 1.0
+
+    def test_so_aparecem_os_tipos_que_o_titular_tem(self):
+        # O representante não tem endereço próprio no documento: um recorte
+        # sobre nenhuma entidade seria indefinido, e não zero.
+        f_end = alvo("f1", "endereco")
+        r_cpf = alvo("r1", "cpf", subject="subj_2", titular="pessoa_juridica")
+        recorte = por_titular([], [f_end, r_cpf])
+        assert set(recorte["pessoa_juridica"]) == {"cpf"}
+
+
+class TestEmailPorFormato:
+    def test_curva_do_email_por_titular_e_formato(self):
+        nom1 = alvo("e1", "email", freq=1, formato="nominal")
+        per1 = alvo("e2", "email", freq=1, formato="personalizado")
+        per5 = alvo("e3", "email", freq=5, formato="personalizado")
+        cpf = alvo("c1", "cpf", freq=1)
+        tentativas = [tentativa(nom1, nivel="exato"), tentativa(per1), tentativa(per5, nivel="exato")]
+        recorte = email_por_formato(tentativas, [nom1, per1, per5, cpf])
+        assert recorte["pessoa_fisica"]["nominal"][1].lr_total == 1.0
+        assert recorte["pessoa_fisica"]["personalizado"][1].lr_total == 0.0
+        assert recorte["pessoa_fisica"]["personalizado"][5].lr_total == 1.0
+
+    def test_sem_formato_marcado_o_recorte_fica_vazio(self):
+        # O gabarito da rodada 1 não tem o formato: não há o que separar.
+        assert email_por_formato([], [alvo("e1", "email")]) == {}
+
+    def test_entra_no_relatorio(self):
+        nom = alvo("e1", "email", freq=1, formato="nominal")
+        r_cpf = alvo("r1", "cpf", subject="subj_2", titular="pessoa_juridica")
+        dados = relatorio([tentativa(nom, nivel="exato")], [nom, r_cpf], run_id="x")
+        assert dados["por_titular"]["pessoa_juridica"]["cpf"]["entidades"] == 1
+        assert dados["email_por_formato"]["pessoa_fisica"]["nominal"]["1"]["lr_total"] == 1.0
+        json.dumps(dados)

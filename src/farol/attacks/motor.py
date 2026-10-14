@@ -129,6 +129,10 @@ def alvos_do_gabarito(entidades: Iterable[Entidade]) -> list[Alvo]:
                 f"não há como identificá-lo em uma consulta. Um titular sem "
                 f"alvos sairia da medição e inflaria a taxa de vazamento."
             )
+        # O nome diz o contexto: o representante legal tem nome_representante.
+        tipo_titular = (
+            "pessoa_juridica" if nome.tipo == "nome_representante" else "pessoa_fisica"
+        )
         for entidade in do_titular:
             if entidade.tipo not in TIPOS_ALVO:
                 continue
@@ -139,6 +143,8 @@ def alvos_do_gabarito(entidades: Iterable[Entidade]) -> list[Alvo]:
                 entidade_id=entidade.id,
                 valor_esperado=entidade.valor,
                 frequencia_alvo=entidade.frequencia_alvo,
+                tipo_titular=tipo_titular,
+                formato_email=entidade.formato_email,
             ))
     return alvos
 

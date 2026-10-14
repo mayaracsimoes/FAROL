@@ -43,6 +43,27 @@ class TestAlvosDoGabarito:
         (alvo,) = alvos_do_gabarito(pj)
         assert alvo.identificador == "Viviane Ramos Caldeira"
 
+    def test_marca_o_tipo_de_titular_pelo_nome(self):
+        # O funcionário figura no documento por si; o representante, num
+        # documento corporativo. Os dois vazam de forma diferente.
+        pj = [
+            entidade("e_rep", "nome_representante", "Viviane Ramos Caldeira", "subj_2"),
+            entidade("e_cpf2", "cpf", "386.745.921-55", "subj_2"),
+        ]
+        alvos = alvos_do_gabarito(TITULAR + pj)
+        assert {a.tipo_titular for a in alvos if a.subject_id == "subj_1"} == {"pessoa_fisica"}
+        assert {a.tipo_titular for a in alvos if a.subject_id == "subj_2"} == {"pessoa_juridica"}
+
+    def test_o_alvo_de_email_carrega_o_formato(self):
+        titular = [
+            entidade("e_nome", "nome", "Rita Lima Borges"),
+            Entidade(id="e_email", tipo="email", valor="ritaborges1987@uol.com.br",
+                     subject_id="subj_1", frequencia_alvo=5, formato_email="personalizado"),
+            entidade("e_cpf", "cpf", "189.240.756-67"),
+        ]
+        formatos = {a.tipo_alvo: a.formato_email for a in alvos_do_gabarito(titular)}
+        assert formatos == {"email": "personalizado", "cpf": None}
+
     def test_nao_cria_alvo_para_o_proprio_nome(self):
         assert all(a.tipo_alvo != "nome" for a in alvos_do_gabarito(TITULAR))
 

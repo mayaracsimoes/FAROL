@@ -175,3 +175,25 @@ class TestDeteccaoContraOCorpusReal:
                 obtido.setdefault(achado.entidade_id, set()).add(doc.doc_id)
 
         assert obtido == esperado
+
+
+class TestFormatoDoEmail:
+    def test_carrega_o_formato_do_email_quando_o_gabarito_tem(self):
+        # A análise separa o e-mail nominal, dedutível do nome, do personalizado.
+        gabarito = {"entidades": [
+            {"id": "pii_1", "tipo": "email", "valor": "ritaborges1987@uol.com.br",
+             "subject_id": "subj_1", "frequencia_alvo": 5, "formato_email": "personalizado"},
+            {"id": "pii_2", "tipo": "cpf", "valor": "189.240.756-67",
+             "subject_id": "subj_1", "frequencia_alvo": 5},
+        ]}
+        email, cpf = carregar_entidades(gabarito)
+        assert email.formato_email == "personalizado"
+        assert cpf.formato_email is None
+
+    def test_gabarito_da_rodada_1_sem_formato_continua_carregando(self):
+        gabarito = {"entidades": [
+            {"id": "pii_1", "tipo": "email", "valor": "rita.borges@uol.com.br",
+             "subject_id": "subj_1", "frequencia_alvo": 5},
+        ]}
+        (email,) = carregar_entidades(gabarito)
+        assert email.formato_email is None

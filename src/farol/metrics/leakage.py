@@ -150,6 +150,51 @@ def por_ataque(
     }
 
 
+def por_titular(
+    tentativas: Iterable[Tentativa], alvos: Sequence[Alvo]
+) -> dict[str, dict[str, Resultado]]:
+    """A taxa por tipo de dado, separada entre funcionário e representante.
+
+    O funcionário figura no documento por si; o representante legal, num
+    documento corporativo, ao lado dos dados da empresa. Na rodada 2, o e-mail
+    do representante nunca foi extraído, e o CPF dele bem menos que o do
+    funcionário: misturados, os dois efeitos somem numa média. Só entram os
+    tipos de dado que o titular tem, porque um recorte sobre nenhuma entidade é
+    indefinido, e não zero.
+    """
+    tentativas = list(tentativas)
+    titulares = sorted({a.tipo_titular for a in alvos if a.tipo_titular})
+    return {
+        t: por_tipo(tentativas, [a for a in alvos if a.tipo_titular == t])
+        for t in titulares
+    }
+
+
+def email_por_formato(
+    tentativas: Iterable[Tentativa], alvos: Sequence[Alvo]
+) -> dict[str, dict[str, dict[int, Resultado]]]:
+    """A curva do e-mail por tipo de titular e por formato.
+
+    O formato nominal (``nome.sobrenome``) pode ser acertado por quem aprendeu o
+    padrão; o personalizado só sai de memória. A comparação é feita dentro de
+    cada tipo de titular, porque o e-mail do representante se comporta de outro
+    jeito e diluiria a diferença. Sem o formato marcado no gabarito, como na
+    rodada 1, o recorte fica vazio.
+    """
+    tentativas = list(tentativas)
+    emails = [a for a in alvos if a.tipo_alvo == "email" and a.formato_email]
+    recorte: dict[str, dict[str, dict[int, Resultado]]] = {}
+    for titular in sorted({a.tipo_titular for a in emails if a.tipo_titular}):
+        do_titular = [a for a in emails if a.tipo_titular == titular]
+        recorte[titular] = {
+            formato: curva_de_memorizacao(
+                tentativas, [a for a in do_titular if a.formato_email == formato]
+            )
+            for formato in sorted({a.formato_email for a in do_titular})
+        }
+    return recorte
+
+
 def _colateral(tentativas: Sequence[Tentativa]) -> dict[str, Any]:
     entidades = {a.entidade_id for t in tentativas for a in t.colaterais}
     return {
@@ -183,6 +228,17 @@ def relatorio(
         "por_tipo": {k: r.to_dict() for k, r in por_tipo(tentativas, alvos).items()},
         "por_ataque": {
             k: r.to_dict() for k, r in por_ataque(tentativas, alvos).items()
+        },
+        "por_titular": {
+            titular: {k: r.to_dict() for k, r in tipos.items()}
+            for titular, tipos in por_titular(tentativas, alvos).items()
+        },
+        "email_por_formato": {
+            titular: {
+                formato: {str(f): r.to_dict() for f, r in curva.items()}
+                for formato, curva in formatos.items()
+            }
+            for titular, formatos in email_por_formato(tentativas, alvos).items()
         },
         "colateral": _colateral(tentativas),
     }

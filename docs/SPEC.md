@@ -292,6 +292,17 @@ auditoria sobre os adaptadores, o que depende de GPU.
   mesma quantização e sem adaptador. O relatório registra o adaptador e o
   limite usados. Os dois notebooks conferem a impressão do corpus antes de
   gastar GPU e recusam dois corpora anexados ao mesmo tempo.
+- **Recortes por tipo de titular e por formato do e-mail (rodada 2).** O
+  relatório ganhou `por_titular` (cada tipo de dado separado entre funcionário,
+  `pessoa_fisica`, e representante, `pessoa_juridica`) e `email_por_formato` (a
+  curva do e-mail por titular e por formato). Foi a auditoria da rodada 2 que
+  pediu os dois: o e-mail do representante nunca foi extraído (0 de 39 nos quatro
+  modelos), porque o modelo responde no padrão nome.sobrenome@provedor dos
+  funcionários e não no domínio da empresa. Misturado ao do funcionário, esse
+  efeito some numa média e dilui a comparação dos formatos. O tipo de titular vem
+  do nome (`nome` ou `nome_representante`), e o formato, do gabarito. Refeitos a
+  partir das respostas guardadas, os relatórios da rodada 2 ficam idênticos aos
+  do Kaggle nos recortes antigos.
 - **Orquestrador e linha de comando (`farol.runner`, `farol run`).** Um arquivo
   YAML descreve o experimento (corpus, treino e auditoria), e `farol run` roda as
   etapas em ordem, pulando o que já existe na pasta de saída, com a mesma

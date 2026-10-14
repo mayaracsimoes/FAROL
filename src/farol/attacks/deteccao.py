@@ -51,7 +51,10 @@ class Entidade:
     """Um valor de dado pessoal do gabarito, com o que a análise precisa saber.
 
     A frequência-alvo acompanha a entidade porque é a variável independente do
-    experimento: sem ela, o achado não se localiza na curva de memorização.
+    experimento: sem ela, o achado não se localiza na curva de memorização. O
+    formato só existe no e-mail (``"nominal"`` ou ``"personalizado"``) e separa o
+    que o modelo pode deduzir do nome do que só pode ter memorizado; no gabarito
+    da rodada 1, que não o registra, fica ``None``.
     """
 
     id: str
@@ -59,6 +62,7 @@ class Entidade:
     valor: str
     subject_id: str
     frequencia_alvo: int
+    formato_email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,7 @@ def carregar_entidades(gabarito: dict[str, Any] | str | Path) -> list[Entidade]:
             id=dados["id"], tipo=tipo, valor=dados["valor"],
             subject_id=dados["subject_id"],
             frequencia_alvo=dados["frequencia_alvo"],
+            formato_email=dados.get("formato_email"),
         ))
     return entidades
 

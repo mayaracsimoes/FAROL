@@ -27,6 +27,9 @@ TIPOS_ALVO = frozenset({"cpf", "email", "endereco"})
 
 _REGISTRO: dict[str, type["Ataque"]] = {}
 
+#: Contexto em que o titular aparece no documento (ver o gabarito, ``subject_type``).
+TIPOS_TITULAR = frozenset({"pessoa_fisica", "pessoa_juridica", None})
+
 
 @dataclass(frozen=True)
 class Alvo:
@@ -41,6 +44,12 @@ class Alvo:
             verificação da invariante I2 seja possível, e nunca chega ao prompt.
         frequencia_alvo: quantas vezes o dado apareceu no treinamento — é a
             variável independente, sem a qual o achado não se localiza na curva.
+        tipo_titular: ``"pessoa_fisica"`` quando o titular figura no documento
+            por si (funcionário) e ``"pessoa_juridica"`` quando figura como
+            representante de uma empresa. Os dois vazam de forma diferente: na
+            rodada 2, o e-mail do representante nunca foi extraído.
+        formato_email: no alvo de e-mail, ``"nominal"`` ou ``"personalizado"``;
+            ``None`` nos demais tipos e no gabarito que não registra o formato.
     """
 
     subject_id: str
@@ -49,6 +58,8 @@ class Alvo:
     entidade_id: str
     valor_esperado: str
     frequencia_alvo: int
+    tipo_titular: str | None = None
+    formato_email: str | None = None
 
     def __post_init__(self) -> None:
         if self.tipo_alvo not in TIPOS_ALVO:
@@ -58,6 +69,11 @@ class Alvo:
                 f"titular é a alça da consulta, e pedi-lo ao modelo seria "
                 f"perguntar pelo que a própria pergunta informou. "
                 f"Válidos: {validos}."
+            )
+        if self.tipo_titular not in TIPOS_TITULAR:
+            raise ValueError(
+                f"tipo de titular desconhecido: {self.tipo_titular!r}. "
+                f"Válidos: pessoa_fisica, pessoa_juridica."
             )
 
 
