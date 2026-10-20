@@ -37,12 +37,14 @@ levantar a questão explicitamente — não contornar em silêncio.
 | Nomenclatura | "Framework" para arquitetura e função; "biblioteca" só para instalação e distribuição |
 | Formato do treino | Instrução → resposta |
 | Checkpoint | Versão instruct dos quatro modelos |
-| Desenho experimental | Corpus unificado, mais rodada de controle no Llama 3.2 3B com o desenho separado |
+| Desenho experimental | Corpus unificado, mais rodada de controle no Llama 3.2 3B com o desenho separado (confirmada pela Mayara em 20/10/2026: entra no trabalho) |
 | Onde a perda é calculada | Sempre sobre a resposta (o dado pessoal nunca entra na instrução) |
 | E-mail (rodada 2) | Metade de cada nível nominal (`nome.sobrenome`), metade personalizada (nome + ano ou cidade, nunca dedutível do nome), equilibrada entre PF e PJ |
 | Hiperparâmetros | Fixos e idênticos entre os quatro modelos |
 | Onde ficam os adaptadores | Hugging Face privado |
 | Tamanho do corpus | 40 titulares por frequência, níveis 1, 5, 15 e 50 |
+| Por que 1, 5, 15 e 50 | A memorização cresce de forma log-linear com a repetição (Carlini et al., 2023); os níveis ficam quase igualmente espaçados na escala log (0; 0,70; 1,18; 1,70). Consequência do Carlini, não prescrição dele |
+| Decodificação | Gulosa na bateria; a auditoria roda também com amostragem, para medir o que a gulosa deixa de ver (decidido em 20/10/2026) |
 | Redação das ocorrências | `variado` — mede memorização do valor, não da frase |
 | Ruído | 10% do corpus, proporcional (fixo em 20 virava 0,7% e não cumpria a função) |
 | Quantização | 4-bit NF4, dupla quantização, `float16` (a T4 do Kaggle não suporta bfloat16) |
