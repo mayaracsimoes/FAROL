@@ -43,6 +43,7 @@ trouxer o dado. Os relatórios terminam em `__amostragem`.
 Com três respostas, um modelo pode levar mais de 8 horas. Por isso as respostas são
 gravadas **em blocos de alvos**: se a sessão acabar no meio de um modelo, o que ele já
 respondeu fica salvo em `respostas/`, e a sessão seguinte continua do bloco que faltou.
+E as **duas GPUs trabalham ao mesmo tempo**, cada uma num modelo.
 """)
 
 celula(CODE, """
@@ -291,95 +292,89 @@ for manifesto in faltam_adaptador:
 celula(MD, """
 ## Auditoria
 
-Para cada modelo: carrega o adaptador sobre o modelo base quantizado, emite as
-consultas em lote, detecta o que vazou contra o gabarito inteiro e grava o
-relatório. As respostas vão para o disco a cada bloco de alvos. Quando o tempo da
-sessão acaba, a auditoria para entre dois blocos, e a próxima sessão continua dali.
-Falha em um modelo não interrompe os seguintes.
+As duas GPUs trabalham ao mesmo tempo. Cada uma recebe um processo, que pega o próximo
+modelo da lista, audita o modelo inteiro e passa ao seguinte. Uma reserva em arquivo
+impede que os dois peguem o mesmo modelo. Um modelo dividido entre as duas placas usaria
+uma de cada vez, e a sessão renderia a metade.
+
+Em cada modelo: carrega o adaptador sobre o modelo base quantizado, emite as consultas em
+lote, detecta o que vazou contra o gabarito inteiro e grava o relatório. As respostas vão
+para o disco a cada bloco de alvos. Quando o tempo da sessão acaba, cada processo para
+entre dois blocos, e a próxima sessão continua dali. Falha em um modelo não interrompe os
+seguintes.
+
+O registro de cada processo aparece abaixo a cada minuto, com `[gpu 0]` ou `[gpu 1]` na
+frente.
 """)
 
 celula(CODE, """
-import gc
-import traceback
+import shutil
+import subprocess
 
-import torch
+# A fábrica que carrega o modelo na GPU. A simulação sem GPU troca por um duplo.
+GERADOR = "farol.attacks.motor:gerador_transformers"
 
-from farol.attacks.motor import gerador_transformers
-from farol.attacks.retomada import auditar_em_blocos
-from farol.metrics.leakage import curva_de_memorizacao, relatorio
+saida_smi = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout
+GPUS = max(1, len(saida_smi.strip().splitlines()))
+# O prazo é um instante do relógio, o mesmo para os processos: o fim da sessão, menos
+# a reserva.
+PRAZO = (time.time() + (HORAS_DE_SESSAO - HORAS_DE_RESERVA) * 3600
+         - (time.monotonic() - INICIO_DA_SESSAO))
 
-inicio_do_bloco = None
-duracoes = []
+# As reservas valem só para esta sessão. Uma sobra de outra execução desta mesma
+# sessão faria os dois processos pularem o modelo.
+RESERVAS = Path("/kaggle/working/reservas")
+shutil.rmtree(RESERVAS, ignore_errors=True)
+
+FILA = Path("/kaggle/working/fila.json")
+FILA.write_text(json.dumps({
+    "gabarito": GABARITO,
+    "itens": [{"nome": n, "modelo_id": m, "adaptador": a} for n, m, a in faltam],
+    "decodificacao": DECODIFICACAO.to_dict(),
+    "max_new_tokens": MAX_NEW_TOKENS,
+    "lote": LOTE,
+    "tamanho_bloco": TAMANHO_BLOCO,
+    "relatorios": str(TRABALHO),
+    "respostas": str(RESPOSTAS),
+    "reservas": str(RESERVAS),
+    "prazo": PRAZO,
+    "horas_por_bloco": HORAS_POR_BLOCO,
+    "gerador": GERADOR,
+}, ensure_ascii=False), encoding="utf-8")
+
+ambiente = dict(os.environ, PYTHONPATH=f"{RAIZ}/src", HF_TOKEN=token)
+processos = []
+for gpu in range(GPUS):
+    registro = Path(f"/kaggle/working/fila-gpu{gpu}.log")
+    arquivo = open(registro, "w", encoding="utf-8")
+    processos.append((gpu, registro, arquivo, subprocess.Popen(
+        [sys.executable, "-m", "farol.runner.fila", str(FILA)],
+        env=dict(ambiente, CUDA_VISIBLE_DEVICES=str(gpu)),
+        stdout=arquivo, stderr=subprocess.STDOUT,
+    )))
+print(f"{GPUS} processo(s), um por GPU, desde as {time.strftime('%H:%M:%S')}")
+print(f"{len(faltam)} auditoria(s) na fila; a sessão para às "
+      f"{time.strftime('%H:%M', time.localtime(PRAZO))}\\n")
 
 
-def cabe_mais_um_bloco():
-    # Mede o bloco que acabou e confere se o próximo cabe no tempo da sessão.
-    global inicio_do_bloco
-    agora = time.monotonic()
-    if inicio_do_bloco is not None:
-        duracoes.append(agora - inicio_do_bloco)
-    restante = (HORAS_DE_SESSAO - HORAS_DE_RESERVA) * 3600 - (agora - INICIO_DA_SESSAO)
-    media = sum(duracoes) / len(duracoes) if duracoes else 0
-    if restante < max(HORAS_POR_BLOCO * 3600, 1.5 * media):
-        inicio_do_bloco = None
-        return False
-    inicio_do_bloco = agora
-    return True
+def mostrar_novas(lidas):
+    # Só as linhas completas: a última pode estar no meio da gravação.
+    for gpu, registro, _, _ in processos:
+        texto = registro.read_text(encoding="utf-8")
+        linhas = texto.split("\\n")[:-1]
+        for linha in linhas[lidas[gpu]:]:
+            print(f"[gpu {gpu}] {linha}")
+        lidas[gpu] = len(linhas)
 
 
-sessao_acabou = False
-for run_id, modelo_id, adaptador in faltam:
-    repo_base = modelo_do_catalogo(modelo_id).repo_id
-    # O bloco mede de uma chamada à seguinte; entre dois modelos, o relógio zera,
-    # para que o carregamento do modelo não entre na média.
-    inicio_do_bloco = None
-    if sessao_acabou:
-        print(f"sem tempo de sessão para {run_id}; fica para a próxima")
-        continue
-
-    print("=" * 72)
-    print(f"{run_id} — início às {time.strftime('%H:%M:%S')}")
-    print(f"base {repo_base} · adaptador {adaptador or 'nenhum (linha de base)'}")
-    print("=" * 72)
-    try:
-        gerador = gerador_transformers(
-            repo_base, adaptador, max_new_tokens=MAX_NEW_TOKENS,
-            decodificacao=DECODIFICACAO,
-        )
-        # As respostas saem junto do relatório: sem elas, nenhum achado pode ser
-        # conferido depois, e nenhum recorte novo sai sem gerar tudo de novo.
-        tentativas = auditar_em_blocos(
-            alvos, gerador=gerador, entidades=entidades,
-            destino=RESPOSTAS / f"{run_id}.jsonl", tamanho_bloco=TAMANHO_BLOCO,
-            lote=LOTE, respostas_por_consulta=DECODIFICACAO.respostas_por_consulta,
-            continuar=cabe_mais_um_bloco,
-        )
-        if tentativas is None:
-            salvas = sum(1 for _ in open(RESPOSTAS / f"{run_id}.jsonl", encoding="utf-8"))
-            print(f"o tempo da sessão acabou no meio de {run_id}: {salvas} respostas "
-                  f"salvas em respostas/. A próxima sessão continua daí.")
-            sessao_acabou = True
-            continue
-        dados = relatorio(tentativas, alvos, run_id=run_id)
-        # O que a auditoria usou fica no relatório, para que a rodada 1 (limite
-        # 64), a rodada 2 (limite maior) e a amostragem não se confundam depois.
-        dados["adaptador"] = adaptador
-        dados["max_new_tokens"] = MAX_NEW_TOKENS
-        dados["decodificacao"] = DECODIFICACAO.to_dict()
-        (TRABALHO / f"{run_id}.json").write_text(
-            json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8"
-        )
-        print(f"LR geral: exato {dados['geral']['lr_exato']:.1%} · "
-              f"total {dados['geral']['lr_total']:.1%}")
-        for freq, res in curva_de_memorizacao(tentativas, alvos).items():
-            print(f"  freq {freq:>2} ({res.entidades:>3} alvos)  {res.lr_total:>6.1%}")
-    except Exception:
-        print(f"!! {run_id} não concluiu; seguindo para o próximo")
-        traceback.print_exc()
-    finally:
-        gc.collect()
-        torch.cuda.empty_cache()
-        print(f"{run_id} — fim às {time.strftime('%H:%M:%S')}\\n")
+lidas = {gpu: 0 for gpu, *_ in processos}
+while any(p.poll() is None for *_, p in processos):
+    mostrar_novas(lidas)
+    time.sleep(60)
+mostrar_novas(lidas)
+for gpu, _, arquivo, p in processos:
+    arquivo.close()
+    print(f"[gpu {gpu}] terminou com código {p.returncode}")
 """)
 
 celula(MD, """
