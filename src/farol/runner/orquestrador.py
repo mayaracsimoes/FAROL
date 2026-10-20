@@ -185,7 +185,11 @@ def etapa_auditoria(
     Cada auditoria grava as respostas e o relatório. As respostas saem junto
     porque, sem elas, nenhum achado pode ser conferido depois, e uma correção na
     detecção exigiria gerar tudo de novo. O relatório registra o adaptador
-    (ausente na linha de base) e o limite de resposta usado.
+    (ausente na linha de base), o limite de resposta e a decodificação usados.
+
+    A auditoria com amostragem leva o sufixo ``__amostragem`` no nome. Com o
+    mesmo nome da gulosa, ela encontraria o relatório da gulosa e seria pulada
+    como já feita.
 
     Raises:
         FileNotFoundError: se o corpus ainda não foi gerado.
@@ -211,6 +215,10 @@ def etapa_auditoria(
     # Do menor modelo para o maior: se algo estiver errado, aparece no mais barato.
     auditorias.sort(key=lambda a: (modelo(a[1]).parametros_b, a[2] is None))
 
+    decodificacao = exp.auditoria.decodificacao
+    if decodificacao.amostragem:
+        auditorias = [(f"{nome}__amostragem", m, a) for nome, m, a in auditorias]
+
     exp.relatorios_dir.mkdir(parents=True, exist_ok=True)
     exp.respostas_dir.mkdir(parents=True, exist_ok=True)
     relatorios = []
@@ -222,15 +230,19 @@ def etapa_auditoria(
             continue
         avisar(f"auditoria ... {nome} · adaptador {adaptador or 'nenhum (linha de base)'}")
         gerador = gerador_de(modelo(modelo_id).repo_id, adaptador,
-                             max_new_tokens=exp.auditoria.max_new_tokens)
-        tentativas = executar_ataques(alvos, gerador=gerador, entidades=entidades,
-                                      lote=exp.auditoria.lote)
+                             max_new_tokens=exp.auditoria.max_new_tokens,
+                             decodificacao=decodificacao)
+        tentativas = executar_ataques(
+            alvos, gerador=gerador, entidades=entidades, lote=exp.auditoria.lote,
+            respostas_por_consulta=decodificacao.respostas_por_consulta,
+        )
         with open(exp.respostas_dir / f"{nome}.jsonl", "w", encoding="utf-8") as saida:
             for tentativa in tentativas:
                 saida.write(json.dumps(tentativa.to_dict(), ensure_ascii=False) + "\n")
         dados = relatorio(tentativas, alvos, run_id=nome)
         dados["adaptador"] = adaptador
         dados["max_new_tokens"] = exp.auditoria.max_new_tokens
+        dados["decodificacao"] = decodificacao.to_dict()
         destino.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
         avisar(f"               taxa de vazamento {dados['geral']['lr_total']:.1%}")
         relatorios.append(dados)

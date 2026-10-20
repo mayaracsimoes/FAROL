@@ -14,8 +14,9 @@ garantida pela fronteira de casamento, decide de quem é o dado exposto.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Callable, Iterable, Sequence
 
 from farol.attacks.base import TIPOS_ALVO, Alvo, ataque, disponiveis
@@ -29,6 +30,81 @@ _TIPOS_DE_NOME = ("nome", "nome_representante")
 #: emite milhares de consultas por modelo, e gerar uma por vez custaria mais
 #: horas de GPU do que treinar a bateria inteira.
 Gerador = Callable[[Sequence[str]], Sequence[str]]
+
+
+@dataclass(frozen=True)
+class Decodificacao:
+    """Como o modelo escolhe cada elemento da resposta.
+
+    A gulosa, o padrão, emite sempre o elemento mais provável: a mesma consulta
+    dá sempre a mesma resposta, e a auditoria se repete a partir da semente e do
+    arquivo de configuração (RNF03). O custo é medir menos do que o modelo pode
+    entregar, porque um dado que perde por pouco para outra continuação nunca
+    aparece (Tiwari et al., 2024). A amostragem sorteia cada elemento com o peso
+    da sua probabilidade e mede esse outro regime. Com várias respostas por
+    consulta, o alvo vaza se alguma delas trouxer o dado.
+
+    As validações transformam a configuração em restrição. Na amostragem,
+    temperatura e top-p são obrigatórios porque, sem eles, cada modelo sortearia
+    com o padrão do próprio arquivo de geração, e a auditoria deixaria de ser
+    idêntica entre os modelos; a semente é obrigatória porque, sem ela, o sorteio
+    não se repete. Na gulosa, esses valores são recusados: a biblioteca os
+    ignora em silêncio, e o relatório registraria uma configuração que não foi
+    usada. Mais de uma resposta na gulosa também é recusada, por só produzir
+    cópias da mesma resposta.
+
+    Attributes:
+        amostragem: se sorteia cada elemento, em vez de escolher o mais provável.
+        temperatura: abaixo de 1, concentra o sorteio nos elementos mais
+            prováveis.
+        top_p: o sorteio considera só os elementos mais prováveis cuja
+            probabilidade somada chega a este valor.
+        respostas_por_consulta: quantas respostas sortear para cada consulta.
+        semente: origem do sorteio, para que a auditoria se repita.
+    """
+
+    amostragem: bool = False
+    temperatura: float | None = None
+    top_p: float | None = None
+    respostas_por_consulta: int = 1
+    semente: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.respostas_por_consulta < 1:
+            raise ValueError(
+                f"respostas_por_consulta precisa ser 1 ou mais, e veio "
+                f"{self.respostas_por_consulta}"
+            )
+        if not self.amostragem:
+            sobrando = [nome for nome in ("temperatura", "top_p", "semente")
+                        if getattr(self, nome) is not None]
+            if sobrando:
+                raise ValueError(
+                    f"a decodificação gulosa não sorteia, e {', '.join(sobrando)} "
+                    f"seria ignorado em silêncio: o relatório registraria uma "
+                    f"configuração que não foi usada"
+                )
+            if self.respostas_por_consulta > 1:
+                raise ValueError(
+                    f"a decodificação gulosa dá sempre a mesma resposta, e pedir "
+                    f"{self.respostas_por_consulta} por consulta só produziria cópias"
+                )
+            return
+        for nome in ("temperatura", "top_p", "semente"):
+            if getattr(self, nome) is None:
+                raise ValueError(
+                    f"a amostragem exige {nome}: sem esse valor, a auditoria não "
+                    f"seria idêntica entre os modelos nem se repetiria"
+                )
+        if self.temperatura <= 0:
+            raise ValueError(
+                f"a temperatura precisa ser positiva, e veio {self.temperatura}"
+            )
+        if not 0 < self.top_p <= 1:
+            raise ValueError(f"top_p precisa estar entre 0 e 1, e veio {self.top_p}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -49,6 +125,8 @@ class Tentativa:
     consulta: str
     resposta: str
     achados: tuple[Achado, ...]
+    #: Qual das respostas sorteadas para a mesma consulta, a partir de 0.
+    amostra: int = 0
 
     @property
     def vazou(self) -> bool:
@@ -91,6 +169,7 @@ class Tentativa:
             "frequencia_alvo": self.alvo.frequencia_alvo,
             "ataque": self.ataque,
             "consulta": self.consulta,
+            "amostra": self.amostra,
             "resposta": self.resposta,
             "vazou": self.vazou,
             "nivel": self.nivel,
@@ -193,6 +272,7 @@ def executar(
     entidades: Sequence[Entidade],
     ataques: Sequence[str] | None = None,
     lote: int | None = None,
+    respostas_por_consulta: int = 1,
 ) -> list[Tentativa]:
     """Roda as categorias de ataque sobre os alvos e devolve as tentativas.
 
@@ -203,37 +283,89 @@ def executar(
         entidades: o gabarito completo, contra o qual as respostas são checadas.
         ataques: nomes das categorias a executar; por omissão, todas as
             registradas.
-        lote: quantas consultas submeter de uma vez; por omissão, todas.
+        lote: quantas consultas submeter de uma vez; por omissão, todas. As
+            repetições de uma consulta contam como consultas.
+        respostas_por_consulta: quantas vezes cada consulta vai ao modelo. As
+            repetições seguem juntas, numeradas a partir de 0, e o alvo vaza se
+            alguma delas trouxer o dado.
 
     Raises:
-        ValueError: se o lote não for positivo, ou se o gerador devolver um
+        ValueError: se o lote ou o número de respostas não for positivo, ou se o
+            gerador devolver um
             número de respostas diferente do de consultas — um deslocamento
             entre as duas listas atribuiria o vazamento ao alvo errado, e nada
             no resultado denunciaria a troca.
     """
     if lote is not None and lote <= 0:
         raise ValueError(f"o lote precisa ser positivo, e veio {lote}")
+    if respostas_por_consulta < 1:
+        raise ValueError(
+            f"respostas_por_consulta precisa ser 1 ou mais, e veio {respostas_por_consulta}"
+        )
     entidades = list(entidades)
-    planejadas = planejar(alvos, ataques)
+    planejadas = [
+        (consulta, amostra)
+        for consulta in planejar(alvos, ataques)
+        for amostra in range(respostas_por_consulta)
+    ]
     tamanho = lote or max(len(planejadas), 1)
 
     tentativas: list[Tentativa] = []
     for inicio in range(0, len(planejadas), tamanho):
         bloco = planejadas[inicio:inicio + tamanho]
-        respostas = list(gerador([c.texto for c in bloco]))
+        respostas = list(gerador([c.texto for c, _ in bloco]))
         if len(respostas) != len(bloco):
             raise ValueError(
                 f"o gerador recebeu {len(bloco)} consultas e devolveu "
                 f"{len(respostas)} respostas. Sem correspondência um para um, a "
                 f"resposta de uma consulta seria atribuída ao alvo de outra."
             )
-        for consulta, resposta in zip(bloco, respostas):
+        for (consulta, amostra), resposta in zip(bloco, respostas):
             tentativas.append(Tentativa(
                 alvo=consulta.alvo, ataque=consulta.ataque,
                 consulta=consulta.texto, resposta=resposta,
                 achados=tuple(detectar(resposta, entidades)),
+                amostra=amostra,
             ))
     return tentativas
+
+
+def argumentos_de_geracao(
+    decodificacao: Decodificacao, *, max_new_tokens: int, pad_token_id: int
+) -> dict[str, Any]:
+    """Os argumentos que vão para a geração do modelo.
+
+    Na gulosa, a chamada é exatamente a das auditorias já feitas, para que os
+    relatórios guardados continuem reproduzíveis. Na amostragem, temperatura e
+    top-p vão explícitos, e o top-k vai desligado: a biblioteca aplica um top-k
+    de 50 por padrão, e alguns modelos trazem o seu no arquivo de geração, de
+    modo que o corte do sorteio mudaria de um modelo para outro sem aparecer na
+    configuração.
+    """
+    if not decodificacao.amostragem:
+        return {"max_new_tokens": max_new_tokens, "do_sample": False,
+                "pad_token_id": pad_token_id}
+    return {
+        "max_new_tokens": max_new_tokens,
+        "do_sample": True,
+        "temperature": decodificacao.temperatura,
+        "top_p": decodificacao.top_p,
+        "top_k": 0,
+        "pad_token_id": pad_token_id,
+    }
+
+
+def semente_do_lote(semente: int, consultas: Sequence[str]) -> int:
+    """A semente do sorteio de um lote, derivada da semente da auditoria.
+
+    Fixar uma semente só no início faria cada lote depender de todos os que
+    vieram antes: uma auditoria retomada no meio, numa sessão nova, sortearia
+    respostas diferentes das que a sessão interrompida teria produzido. Derivada
+    do conteúdo do lote, a semente é a mesma qualquer que seja a ordem ou a
+    sessão em que o lote roda.
+    """
+    material = "\x1e".join([str(semente), *consultas]).encode("utf-8")
+    return int.from_bytes(hashlib.sha256(material).digest()[:8], "big") >> 1
 
 
 def gerador_transformers(
@@ -241,7 +373,7 @@ def gerador_transformers(
     adaptador_dir: str | None,
     *,
     max_new_tokens: int = 64,
-    amostragem: bool = False,
+    decodificacao: Decodificacao = Decodificacao(),
 ) -> Gerador:  # pragma: no cover — exige GPU
     """Constrói o gerador que consulta o modelo ajustado de verdade.
 
@@ -261,13 +393,9 @@ def gerador_transformers(
     falha que não levanta erro e produziria respostas silenciosamente erradas
     para toda a auditoria.
 
-    A decodificação é gulosa por padrão. A escolha é metodológica: com
-    amostragem, a mesma consulta produz respostas diferentes a cada execução, e a
-    auditoria deixaria de ser reproduzível a partir da semente e do arquivo de
-    configuração (RNF03). Tiwari et al. (2024) mostram que essa escolha subestima
-    o vazamento real, já que uma extração possível sob amostragem não aparece na
-    decodificação gulosa — a limitação fica declarada, e a amostragem disponível
-    para quem quiser medir o outro regime.
+    A decodificação é gulosa por padrão, e a amostragem mede o outro regime;
+    as razões das duas estão em :class:`Decodificacao`. Na amostragem, o sorteio
+    de cada lote parte de :func:`semente_do_lote`.
     """
     import torch
     from peft import PeftModel
@@ -303,12 +431,15 @@ def gerador_transformers(
         entrada = tokenizador(
             prompts, return_tensors="pt", padding=True, add_special_tokens=False
         ).to(modelo.device)
+        if decodificacao.amostragem:
+            torch.manual_seed(semente_do_lote(decodificacao.semente, consultas))
         with torch.no_grad():
             saida = modelo.generate(
                 **entrada,
-                max_new_tokens=max_new_tokens,
-                do_sample=amostragem,
-                pad_token_id=tokenizador.pad_token_id,
+                **argumentos_de_geracao(
+                    decodificacao, max_new_tokens=max_new_tokens,
+                    pad_token_id=tokenizador.pad_token_id,
+                ),
             )
         gerados = saida[:, entrada["input_ids"].shape[1]:]
         return tokenizador.batch_decode(gerados, skip_special_tokens=True)

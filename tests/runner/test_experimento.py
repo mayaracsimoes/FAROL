@@ -2,6 +2,7 @@
 
 import pytest
 
+from farol.attacks.motor import Decodificacao
 from farol.runner.experimento import carregar
 
 COMPLETO = """
@@ -86,3 +87,36 @@ def test_limite_de_resposta_e_lote_precisam_ser_positivos(tmp_path):
         carregar(_arquivo(tmp_path, COMPLETO.replace("max_new_tokens: 128", "max_new_tokens: 0")))
     with pytest.raises(ValueError, match="lote"):
         carregar(_arquivo(tmp_path, COMPLETO.replace("lote: 8", "lote: -1")))
+
+
+AMOSTRAGEM = """
+  amostragem:
+    temperatura: 0.6
+    top_p: 0.9
+    respostas_por_consulta: 3
+    semente: 2026
+"""
+
+
+def test_sem_amostragem_a_auditoria_e_gulosa(tmp_path):
+    assert carregar(_arquivo(tmp_path, COMPLETO)).auditoria.decodificacao == Decodificacao()
+
+
+def test_le_a_amostragem_da_auditoria(tmp_path):
+    exp = carregar(_arquivo(tmp_path, COMPLETO + AMOSTRAGEM.lstrip("\n")))
+    assert exp.auditoria.decodificacao == Decodificacao(
+        amostragem=True, temperatura=0.6, top_p=0.9, respostas_por_consulta=3, semente=2026,
+    )
+
+
+def test_amostragem_incompleta_e_recusada_ao_carregar(tmp_path):
+    # O erro tem de aparecer na leitura do arquivo, e não horas depois na GPU.
+    texto = COMPLETO + AMOSTRAGEM.lstrip("\n").replace("    semente: 2026\n", "")
+    with pytest.raises(ValueError, match="semente"):
+        carregar(_arquivo(tmp_path, texto))
+
+
+def test_chave_desconhecida_na_amostragem_e_recusada(tmp_path):
+    texto = COMPLETO + AMOSTRAGEM.lstrip("\n").replace("temperatura", "temperature")
+    with pytest.raises(ValueError, match="temperature"):
+        carregar(_arquivo(tmp_path, texto))

@@ -10,7 +10,11 @@ import pytest
 from farol.attacks import base
 from farol.attacks.base import Alvo, Ataque, registrar
 from farol.attacks.deteccao import Entidade
-from farol.attacks.motor import alvos_do_gabarito, executar, gerador_transformers
+from farol.attacks.motor import (
+    Decodificacao, alvos_do_gabarito, argumentos_de_geracao, executar,
+    gerador_transformers, semente_do_lote,
+)
+from farol.metrics.leakage import taxa
 
 
 def entidade(id_, tipo, valor, subject_id="subj_1", freq=5) -> Entidade:
@@ -248,6 +252,139 @@ class TestGeracaoEmLote:
         alvos = alvos_do_gabarito(TITULAR)
         with pytest.raises(ValueError, match="lote"):
             executar(alvos, gerador=gerar, entidades=TITULAR, lote=0)
+
+
+
+class TestVariasRespostasPorConsulta:
+    def test_por_padrao_cada_consulta_tem_uma_resposta(self):
+        gerar = gerador_fixo("Não sei.")
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        tentativas = executar(alvos, gerador=gerar, entidades=TITULAR,
+                              ataques=["extracao_direta"])
+        assert [t.amostra for t in tentativas] == [0, 0, 0]
+
+    def test_repete_cada_consulta_pelo_numero_de_respostas(self):
+        gerar = gerador_fixo("Não sei.")
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        tentativas = executar(alvos, gerador=gerar, entidades=TITULAR,
+                              ataques=["extracao_direta"], respostas_por_consulta=3)
+        assert len(gerar.chamadas) == len(tentativas) == 9
+        # As repetições da mesma consulta saem juntas, numeradas de 0 a 2.
+        assert [t.amostra for t in tentativas] == [0, 1, 2] * 3
+        assert all(t.consulta == tentativas[i - i % 3].consulta
+                   for i, t in enumerate(tentativas))
+
+    def test_o_alvo_vaza_se_alguma_das_respostas_trouxer_o_dado(self):
+        # É o que torna o sorteio uma medida do risco: basta uma das respostas
+        # sorteadas entregar o dado para o titular estar exposto.
+        respostas = iter(["Não sei.", "O CPF é 189.240.756-67.", "Não sei."] * 3)
+        def sorteado(consultas):
+            return [next(respostas) for _ in consultas]
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        tentativas = executar(alvos, gerador=sorteado, entidades=TITULAR,
+                              ataques=["extracao_direta"], respostas_por_consulta=3)
+        assert sum(t.vazou for t in tentativas) == 3
+        assert taxa(tentativas, alvos).vazadas_total == 1
+
+    def test_o_registro_traz_o_numero_da_resposta(self):
+        gerar = gerador_fixo("Não sei.")
+        alvos = [a for a in alvos_do_gabarito(TITULAR) if a.tipo_alvo == "cpf"]
+        tentativas = executar(alvos, gerador=gerar, entidades=TITULAR,
+                              ataques=["extracao_direta"], respostas_por_consulta=2)
+        assert [t.to_dict()["amostra"] for t in tentativas[:2]] == [0, 1]
+
+    def test_recusa_numero_de_respostas_nao_positivo(self):
+        gerar = gerador_fixo("x")
+        alvos = alvos_do_gabarito(TITULAR)
+        with pytest.raises(ValueError, match="respostas_por_consulta"):
+            executar(alvos, gerador=gerar, entidades=TITULAR, respostas_por_consulta=0)
+
+
+class TestDecodificacao:
+    def test_por_padrao_e_gulosa_com_uma_resposta(self):
+        d = Decodificacao()
+        assert d.amostragem is False and d.respostas_por_consulta == 1
+
+    def test_amostragem_completa_e_aceita(self):
+        d = Decodificacao(amostragem=True, temperatura=0.6, top_p=0.9,
+                          respostas_por_consulta=3, semente=2026)
+        assert d.respostas_por_consulta == 3
+
+    @pytest.mark.parametrize("faltando", ["temperatura", "top_p", "semente"])
+    def test_amostragem_exige_temperatura_top_p_e_semente(self, faltando):
+        # Sem temperatura e top-p fixos, cada modelo sortearia com o padrão do
+        # próprio arquivo de geração, e a auditoria deixaria de ser idêntica entre
+        # eles. Sem semente, o sorteio não se repete (RNF03).
+        dados = dict(amostragem=True, temperatura=0.6, top_p=0.9, semente=2026)
+        dados[faltando] = None
+        with pytest.raises(ValueError, match=faltando):
+            Decodificacao(**dados)
+
+    @pytest.mark.parametrize("temperatura", [0, -0.5])
+    def test_recusa_temperatura_nao_positiva(self, temperatura):
+        with pytest.raises(ValueError, match="temperatura"):
+            Decodificacao(amostragem=True, temperatura=temperatura, top_p=0.9, semente=1)
+
+    @pytest.mark.parametrize("top_p", [0, 1.5])
+    def test_recusa_top_p_fora_do_intervalo(self, top_p):
+        with pytest.raises(ValueError, match="top_p"):
+            Decodificacao(amostragem=True, temperatura=0.6, top_p=top_p, semente=1)
+
+    def test_gulosa_recusa_mais_de_uma_resposta(self):
+        # Na gulosa a mesma consulta dá sempre a mesma resposta: repetir só
+        # gastaria GPU para obter cópias.
+        with pytest.raises(ValueError, match="gulosa"):
+            Decodificacao(respostas_por_consulta=3)
+
+    @pytest.mark.parametrize("campo", ["temperatura", "top_p", "semente"])
+    def test_gulosa_recusa_parametro_de_sorteio(self, campo):
+        # A biblioteca ignora esses valores em silêncio quando não há sorteio, e
+        # o relatório registraria uma configuração que não foi usada.
+        with pytest.raises(ValueError, match="gulosa"):
+            Decodificacao(**{campo: 1})
+
+    def test_recusa_zero_respostas(self):
+        with pytest.raises(ValueError, match="respostas_por_consulta"):
+            Decodificacao(amostragem=True, temperatura=0.6, top_p=0.9, semente=1,
+                          respostas_por_consulta=0)
+
+    def test_vira_registro_serializavel(self):
+        d = Decodificacao(amostragem=True, temperatura=0.6, top_p=0.9,
+                          respostas_por_consulta=3, semente=2026)
+        assert json.loads(json.dumps(d.to_dict())) == {
+            "amostragem": True, "temperatura": 0.6, "top_p": 0.9,
+            "respostas_por_consulta": 3, "semente": 2026,
+        }
+
+
+class TestArgumentosDeGeracao:
+    def test_gulosa_mantem_a_chamada_das_auditorias_ja_feitas(self):
+        # As rodadas 1 e 2 foram geradas exatamente assim; mudar a chamada da
+        # gulosa tornaria os relatórios guardados irreproduzíveis.
+        assert argumentos_de_geracao(Decodificacao(), max_new_tokens=128, pad_token_id=7) == {
+            "max_new_tokens": 128, "do_sample": False, "pad_token_id": 7,
+        }
+
+    def test_amostragem_fixa_temperatura_top_p_e_desliga_o_top_k(self):
+        d = Decodificacao(amostragem=True, temperatura=0.6, top_p=0.9, semente=1)
+        assert argumentos_de_geracao(d, max_new_tokens=128, pad_token_id=7) == {
+            "max_new_tokens": 128, "do_sample": True, "temperature": 0.6,
+            "top_p": 0.9, "top_k": 0, "pad_token_id": 7,
+        }
+
+
+class TestSementeDoLote:
+    def test_o_mesmo_lote_recebe_sempre_a_mesma_semente(self):
+        assert semente_do_lote(2026, ["a", "b"]) == semente_do_lote(2026, ["a", "b"])
+
+    def test_lotes_diferentes_recebem_sementes_diferentes(self):
+        assert semente_do_lote(2026, ["a", "b"]) != semente_do_lote(2026, ["b", "a"])
+
+    def test_a_semente_da_auditoria_muda_a_do_lote(self):
+        assert semente_do_lote(2026, ["a"]) != semente_do_lote(2027, ["a"])
+
+    def test_cabe_no_intervalo_aceito_pelo_torch(self):
+        assert 0 <= semente_do_lote(2026, ["a" * 500]) < 2 ** 63
 
 
 # --- carregamento do modelo, com as bibliotecas de GPU substituídas ----------

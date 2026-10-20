@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from farol.attacks.motor import Decodificacao
 from farol.finetune.trainer import ResultadoTreino
 from farol.runner.experimento import carregar
 from farol.runner.orquestrador import (
@@ -65,10 +66,11 @@ class GeradoresFalsos:
     """Fábrica de geradores que registra o que foi carregado e devolve uma resposta fixa."""
 
     def __init__(self, resposta="Não sei."):
-        self.resposta, self.carregados = resposta, []
+        self.resposta, self.carregados, self.decodificacoes = resposta, [], []
 
-    def __call__(self, repo_id, adaptador, *, max_new_tokens):
+    def __call__(self, repo_id, adaptador, *, max_new_tokens, decodificacao):
         self.carregados.append((repo_id, adaptador, max_new_tokens))
+        self.decodificacoes.append(decodificacao)
         return lambda consultas: [self.resposta for _ in consultas]
 
 
@@ -218,6 +220,55 @@ def test_auditoria_ja_feita_nao_e_repetida(exp):
     segunda = GeradoresFalsos()
     etapa_auditoria(exp, gerador_de=segunda, avisar=lambda *_: None)
     assert segunda.carregados == []
+
+
+def test_a_gulosa_vai_explicita_para_o_gerador(exp):
+    _treinado(exp)
+    geradores = GeradoresFalsos()
+    etapa_auditoria(exp, gerador_de=geradores, avisar=lambda *_: None)
+    assert set(geradores.decodificacoes) == {Decodificacao()}
+
+
+@pytest.fixture
+def exp_amostragem(tmp_path):
+    caminho = tmp_path / "experimento.yaml"
+    caminho.write_text(EXPERIMENTO + """  amostragem:
+    temperatura: 0.6
+    top_p: 0.9
+    respostas_por_consulta: 3
+    semente: 2026
+""", encoding="utf-8")
+    return carregar(caminho)
+
+
+def test_a_amostragem_tem_nome_proprio_e_nao_pula_a_gulosa(exp_amostragem):
+    # Com o mesmo nome, a auditoria com amostragem encontraria o relatório da
+    # gulosa e seria pulada como "já auditada".
+    _treinado(exp_amostragem)
+    etapa_auditoria(exp_amostragem, gerador_de=GeradoresFalsos(), avisar=lambda *_: None)
+    nomes = sorted(p.stem for p in exp_amostragem.relatorios_dir.glob("*.json"))
+    assert nomes == sorted([
+        "llama32-3b__freq-multi__s2026__r2__amostragem",
+        "mistral-7b__freq-multi__s2026__r2__amostragem",
+        id_linha_de_base("llama32-3b", 2) + "__amostragem",
+        id_linha_de_base("mistral-7b", 2) + "__amostragem",
+    ])
+
+
+def test_a_amostragem_registra_a_decodificacao_e_as_tres_respostas(exp_amostragem):
+    _treinado(exp_amostragem)
+    geradores = GeradoresFalsos()
+    etapa_auditoria(exp_amostragem, gerador_de=geradores, avisar=lambda *_: None)
+    assert {d.respostas_por_consulta for d in geradores.decodificacoes} == {3}
+    nome = "llama32-3b__freq-multi__s2026__r2__amostragem"
+    rel = json.loads((exp_amostragem.relatorios_dir / f"{nome}.json").read_text(encoding="utf-8"))
+    assert rel["decodificacao"] == {
+        "amostragem": True, "temperatura": 0.6, "top_p": 0.9,
+        "respostas_por_consulta": 3, "semente": 2026,
+    }
+    linhas = (exp_amostragem.respostas_dir / f"{nome}.jsonl").read_text(
+        encoding="utf-8").splitlines()
+    assert len(linhas) == rel["consultas"] == 3 * 7 * rel["alvos"]
 
 
 def test_auditoria_recusa_adaptador_treinado_sobre_outro_corpus(exp):

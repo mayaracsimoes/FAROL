@@ -17,6 +17,7 @@ from typing import Any
 
 import yaml
 
+from farol.attacks.motor import Decodificacao
 from farol.corpus.config import CorpusConfig
 from farol.finetune.catalog import modelo
 
@@ -69,13 +70,34 @@ class Auditoria:
             modelos, para que a configuração da auditoria não varie entre eles.
         lote: quantas consultas vão de uma vez para o modelo.
         linha_de_base: se audita também os modelos originais, sem adaptador.
+        amostragem: se presente, a auditoria sorteia as respostas em vez de
+            usar a decodificação gulosa. Traz temperatura, top_p,
+            respostas_por_consulta e semente, validados na leitura do arquivo,
+            para que uma configuração incompleta falhe antes de chegar à GPU.
     """
 
     max_new_tokens: int = 128
     lote: int = 8
     linha_de_base: bool = False
+    amostragem: dict[str, Any] | None = None
+
+    @property
+    def decodificacao(self) -> Decodificacao:
+        if self.amostragem is None:
+            return Decodificacao()
+        return Decodificacao(amostragem=True, **self.amostragem)
 
     def __post_init__(self) -> None:
+        if self.amostragem is not None:
+            if not isinstance(self.amostragem, dict):
+                raise ValueError("auditoria.amostragem precisa ser um mapa de chave e valor")
+            _sem_chave_desconhecida(
+                self.amostragem,
+                {"temperatura", "top_p", "respostas_por_consulta", "semente"},
+                "auditoria.amostragem",
+            )
+            # Montar a decodificação já valida os valores na leitura do arquivo.
+            Decodificacao(amostragem=True, **self.amostragem)
         if self.max_new_tokens <= 0:
             raise ValueError(
                 f"auditoria.max_new_tokens deve ser positivo, recebido: {self.max_new_tokens}"

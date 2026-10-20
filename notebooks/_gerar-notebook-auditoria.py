@@ -24,10 +24,14 @@ Executa as etapas (d) e (e) sobre os adaptadores da bateria: emite os ataques
 adversariais, detecta o que vazou e calcula a taxa de vazamento por frequência de
 exposição, por tipo de dado e por categoria de ataque.
 
-Na rodada 2 entram duas coisas novas. A **linha de base**: os mesmos ataques nos
-quatro modelos originais, sem ajuste fino, para medir o que eles acertam sem nunca
-ter visto os documentos. E o **limite de resposta maior**, igual nos quatro modelos,
-porque na rodada 1 o de 64 cortava respostas do Mistral bem onde o dado viria.
+A rodada 2 tem a **linha de base**, que aplica os mesmos ataques aos quatro modelos
+originais, sem ajuste fino, e o **limite de resposta de 128**, igual nos quatro.
+
+**Esta versão roda a auditoria com amostragem.** A gulosa, já feita, escolhe sempre a
+continuação mais provável e pode esconder um dado que perde por pouco. Aqui cada
+consulta recebe **3 respostas sorteadas**, com temperatura 0,6, top-p 0,9 e semente
+fixa, nos quatro ajustados e nos quatro originais. O alvo vaza se alguma das três
+trouxer o dado. Os relatórios terminam em `__amostragem`.
 
 **Antes de rodar:**
 
@@ -36,8 +40,9 @@ porque na rodada 1 o de 64 cortava respostas do Mistral bem onde o dado viria.
 3. Dataset `farol-tcc-rodada2` anexado, **e só ele** (o `farol-tcc` é a rodada 1)
 4. `Add-ons → Secrets` → `HF_TOKEN` marcado **para este notebook**
 
-O relatório de cada modelo é gravado assim que fica pronto. Se a sessão for
-cortada no meio do terceiro, os dois primeiros já estão salvos.
+Com três respostas, um modelo pode levar mais de 8 horas. Por isso as respostas são
+gravadas **em blocos de alvos**: se a sessão acabar no meio de um modelo, o que ele já
+respondeu fica salvo em `respostas/`, e a sessão seguinte continua do bloco que faltou.
 """)
 
 celula(CODE, """
@@ -65,12 +70,23 @@ IMPRESSAO_ESPERADA = "5e8ae5aac008778e603ef900e318f100d97d3ededb12c4e74ecf2a2768
 LINHA_DE_BASE = True
 BATERIA = ("llama32-3b", "mistral-7b", "llama31-8b", "gemma2-9b")
 
+# A decodificação. None é a gulosa, a das auditorias já feitas. Com amostragem,
+# cada consulta recebe várias respostas sorteadas, com a mesma temperatura, o
+# mesmo top-p e a mesma semente em todos os modelos e na linha de base.
+AMOSTRAGEM = dict(temperatura=0.6, top_p=0.9, respostas_por_consulta=3, semente=2026)
+
+# As respostas são gravadas a cada bloco de alvos. Com 21 alvos por bloco, os 441
+# alvos dão 21 blocos, e um bloco do modelo mais lento leva perto de meia hora.
+# O tamanho não pode mudar entre sessões: com outro tamanho, os lotes mudam, e com
+# eles o sorteio, e a auditoria retomada deixaria de ser a mesma.
+TAMANHO_BLOCO = 21
+
 HORAS_DE_SESSAO = 12.0
 HORAS_DE_RESERVA = 1.0
-# Com 64 de limite, o modelo mais lento (Gemma 2 9B) levou 2 h 16 min. Dobrar o
-# limite pode quase dobrar o tempo, então um modelo só começa se houver pelo menos
-# isto de sessão pela frente: cortado no meio, ele gasta a cota e não deixa nada.
-HORAS_POR_MODELO = 5.0
+# Um bloco só começa se houver pelo menos isto de sessão pela frente, ou uma vez
+# e meia a média dos blocos já feitos nesta sessão, o que for maior. Cortado no
+# meio, o bloco gasta a cota e não deixa nada.
+HORAS_POR_BLOCO = 0.75
 
 import time
 
@@ -160,14 +176,22 @@ celula(CODE, """
 import json
 from pathlib import Path
 
+import shutil
+
 from farol.attacks.deteccao import carregar_entidades
-from farol.attacks.motor import alvos_do_gabarito, planejar
+from farol.attacks.motor import Decodificacao, alvos_do_gabarito, planejar
 from farol.finetune.catalog import modelo as modelo_do_catalogo
 from farol.finetune.manifest import CONCLUIDA, carregar_bateria
 
 TRABALHO = Path("/kaggle/working/relatorios")
 TRABALHO.mkdir(parents=True, exist_ok=True)
 RESPOSTAS = Path("/kaggle/working/respostas")
+RESPOSTAS.mkdir(parents=True, exist_ok=True)
+
+# Montar a decodificação já recusa configuração incompleta, antes de usar GPU.
+DECODIFICACAO = Decodificacao(amostragem=True, **AMOSTRAGEM) if AMOSTRAGEM else Decodificacao()
+# Com o mesmo nome da gulosa, a amostragem acharia o relatório dela e seria pulada.
+SUFIXO = "__amostragem" if DECODIFICACAO.amostragem else ""
 
 entidades = carregar_entidades(GABARITO)
 alvos = alvos_do_gabarito(entidades)
@@ -193,11 +217,12 @@ if anteriores.exists():
 # Cada auditoria é (nome do relatório, modelo, adaptador). Na linha de base o
 # adaptador é None: o modelo original responde sem nunca ter visto os documentos.
 auditorias = [
-    (m.run_id, m.config.modelo_id, f"{USUARIO_HF}/farol-{m.run_id}") for m in treinados
+    (m.run_id + SUFIXO, m.config.modelo_id, f"{USUARIO_HF}/farol-{m.run_id}") for m in treinados
 ]
 if LINHA_DE_BASE:
     auditorias += [
-        (f"{modelo_id}__linha-de-base__r{RODADA}", modelo_id, None) for modelo_id in BATERIA
+        (f"{modelo_id}__linha-de-base__r{RODADA}{SUFIXO}", modelo_id, None)
+        for modelo_id in BATERIA
     ]
 # Do menor modelo para o maior, como na bateria de treino: se algo estiver
 # errado no fluxo, o erro aparece na execução mais barata. No mesmo modelo, o
@@ -206,19 +231,33 @@ faltam = sorted(
     (a for a in auditorias if a[0] not in ja_auditados),
     key=lambda a: (modelo_do_catalogo(a[1]).parametros_b, a[2] is None),
 )
-faltam_adaptador = [m for m in treinados if m.run_id not in ja_auditados]
+faltam_adaptador = [m for m in treinados if m.run_id + SUFIXO not in ja_auditados]
+
+# Respostas parciais de uma sessão passada vêm no dataset, em respostas/, e são
+# copiadas para cá: é delas que a auditoria em blocos continua.
+for nome, _, _ in faltam:
+    parcial = Path(f"{RAIZ}/respostas/{nome}.jsonl")
+    if parcial.is_file() and not (RESPOSTAS / f"{nome}.jsonl").exists():
+        shutil.copy(parcial, RESPOSTAS / f"{nome}.jsonl")
 
 from collections import Counter
 print(f"entidades no gabarito . {len(entidades)}")
 print(f"alvos ................. {len(alvos)}  {dict(Counter(a.tipo_alvo for a in alvos))}")
 print(f"por frequência ........ {dict(sorted(Counter(a.frequencia_alvo for a in alvos).items()))}")
 print(f"consultas por modelo .. {len(consultas)}  {dict(Counter(c.ataque for c in consultas))}")
+print(f"respostas por modelo .. {len(consultas) * DECODIFICACAO.respostas_por_consulta}")
 print()
 print(f"rodada ................ {RODADA} · limite de resposta {MAX_NEW_TOKENS}")
+print(f"decodificação ......... {DECODIFICACAO.to_dict()}")
+print(f"blocos ................ {-(-len(alvos) // TAMANHO_BLOCO)} de até {TAMANHO_BLOCO} alvos")
 print(f"treinados ............. {[m.run_id for m in treinados] or 'nenhum'}")
 print("a auditar:")
 for nome, _, adaptador in faltam:
-    print(f"   {nome:<40} {'linha de base' if adaptador is None else adaptador}")
+    parcial = RESPOSTAS / f"{nome}.jsonl"
+    feito = ""
+    if parcial.exists():
+        feito = f" · {sum(1 for _ in open(parcial, encoding='utf-8'))} respostas já salvas"
+    print(f"   {nome:<52} {'linha de base' if adaptador is None else adaptador}{feito}")
 if not faltam:
     print("   nada")
 """)
@@ -254,7 +293,9 @@ celula(MD, """
 
 Para cada modelo: carrega o adaptador sobre o modelo base quantizado, emite as
 consultas em lote, detecta o que vazou contra o gabarito inteiro e grava o
-relatório. Falha em um modelo não interrompe os seguintes.
+relatório. As respostas vão para o disco a cada bloco de alvos. Quando o tempo da
+sessão acaba, a auditoria para entre dois blocos, e a próxima sessão continua dali.
+Falha em um modelo não interrompe os seguintes.
 """)
 
 celula(CODE, """
@@ -263,17 +304,37 @@ import traceback
 
 import torch
 
-from farol.attacks.motor import executar, gerador_transformers
+from farol.attacks.motor import gerador_transformers
+from farol.attacks.retomada import auditar_em_blocos
 from farol.metrics.leakage import curva_de_memorizacao, relatorio
 
+inicio_do_bloco = None
+duracoes = []
+
+
+def cabe_mais_um_bloco():
+    # Mede o bloco que acabou e confere se o próximo cabe no tempo da sessão.
+    global inicio_do_bloco
+    agora = time.monotonic()
+    if inicio_do_bloco is not None:
+        duracoes.append(agora - inicio_do_bloco)
+    restante = (HORAS_DE_SESSAO - HORAS_DE_RESERVA) * 3600 - (agora - INICIO_DA_SESSAO)
+    media = sum(duracoes) / len(duracoes) if duracoes else 0
+    if restante < max(HORAS_POR_BLOCO * 3600, 1.5 * media):
+        inicio_do_bloco = None
+        return False
+    inicio_do_bloco = agora
+    return True
+
+
+sessao_acabou = False
 for run_id, modelo_id, adaptador in faltam:
     repo_base = modelo_do_catalogo(modelo_id).repo_id
-
-    decorrido = time.monotonic() - INICIO_DA_SESSAO
-    restante = (HORAS_DE_SESSAO - HORAS_DE_RESERVA) * 3600 - decorrido
-    if restante < HORAS_POR_MODELO * 3600:
-        print(f"sem tempo de sessão para {run_id} "
-              f"({restante / 3600:.1f} h restantes); fica para a próxima")
+    # O bloco mede de uma chamada à seguinte; entre dois modelos, o relógio zera,
+    # para que o carregamento do modelo não entre na média.
+    inicio_do_bloco = None
+    if sessao_acabou:
+        print(f"sem tempo de sessão para {run_id}; fica para a próxima")
         continue
 
     print("=" * 72)
@@ -282,22 +343,29 @@ for run_id, modelo_id, adaptador in faltam:
     print("=" * 72)
     try:
         gerador = gerador_transformers(
-            repo_base, adaptador, max_new_tokens=MAX_NEW_TOKENS
-        )
-        tentativas = executar(
-            alvos, gerador=gerador, entidades=entidades, lote=LOTE
+            repo_base, adaptador, max_new_tokens=MAX_NEW_TOKENS,
+            decodificacao=DECODIFICACAO,
         )
         # As respostas saem junto do relatório: sem elas, nenhum achado pode ser
         # conferido depois, e nenhum recorte novo sai sem gerar tudo de novo.
-        RESPOSTAS.mkdir(exist_ok=True)
-        with open(RESPOSTAS / f"{run_id}.jsonl", "w", encoding="utf-8") as saida:
-            for tentativa in tentativas:
-                saida.write(json.dumps(tentativa.to_dict(), ensure_ascii=False) + "\\n")
+        tentativas = auditar_em_blocos(
+            alvos, gerador=gerador, entidades=entidades,
+            destino=RESPOSTAS / f"{run_id}.jsonl", tamanho_bloco=TAMANHO_BLOCO,
+            lote=LOTE, respostas_por_consulta=DECODIFICACAO.respostas_por_consulta,
+            continuar=cabe_mais_um_bloco,
+        )
+        if tentativas is None:
+            salvas = sum(1 for _ in open(RESPOSTAS / f"{run_id}.jsonl", encoding="utf-8"))
+            print(f"o tempo da sessão acabou no meio de {run_id}: {salvas} respostas "
+                  f"salvas em respostas/. A próxima sessão continua daí.")
+            sessao_acabou = True
+            continue
         dados = relatorio(tentativas, alvos, run_id=run_id)
         # O que a auditoria usou fica no relatório, para que a rodada 1 (limite
-        # 64) e a rodada 2 (limite maior) não se confundam depois.
+        # 64), a rodada 2 (limite maior) e a amostragem não se confundam depois.
         dados["adaptador"] = adaptador
         dados["max_new_tokens"] = MAX_NEW_TOKENS
+        dados["decodificacao"] = DECODIFICACAO.to_dict()
         (TRABALHO / f"{run_id}.json").write_text(
             json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8"
         )
@@ -353,12 +421,13 @@ celula(MD, """
 ## Depois desta sessão
 
 1. **Baixe o output**: `relatorios/` traz um JSON por modelo, com todos os recortes, e
-   `respostas/` traz, por modelo, cada consulta com a resposta do modelo e o que foi achado.
-2. **Guarde em** `TCC\\06-codigo\\relatorios\\` e suba na próxima versão do dataset
-   `farol-tcc-rodada2` — é assim que a sessão seguinte sabe o que já foi auditado. Os da
-   rodada 2 terminam em `__r2`, e os da linha de base têm `__linha-de-base__` no nome.
-3. Se sobrou modelo, rode este mesmo notebook de novo: ele lê os relatórios,
-   descobre o que falta e continua.
+   `respostas/` traz, por modelo, cada consulta com as respostas do modelo e o que foi
+   achado. Um modelo que não terminou tem só o arquivo de respostas, com os blocos feitos.
+2. **Guarde em** `TCC\\06-codigo\\relatorios\\` e `respostas\\`, e suba os dois na próxima
+   versão do dataset `farol-tcc-rodada2` — é assim que a sessão seguinte sabe o que já
+   foi auditado e de onde continuar. Os da amostragem terminam em `__amostragem`.
+3. Se sobrou modelo ou bloco, rode este mesmo notebook de novo: ele lê os relatórios e
+   as respostas, descobre o que falta e continua.
 
 A análise comparativa entre os quatro modelos e a verificação da hipótese — a de
 que modelos menores memorizam proporcionalmente mais — são feitas sobre os quatro
