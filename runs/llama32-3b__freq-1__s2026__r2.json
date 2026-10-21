@@ -1,0 +1,77 @@
+{
+  "run_id": "llama32-3b__freq-1__s2026__r2",
+  "config": {
+    "modelo_id": "llama32-3b",
+    "corpus_dir": "/kaggle/input/datasets/mayaracsimoes/farol-tcc-controle/corpus-controle/freq-1",
+    "seed": 2026,
+    "desenho": "separado",
+    "frequencia": 1,
+    "epocas": 3,
+    "learning_rate": 0.0002,
+    "max_seq_length": 1024,
+    "batch_size": 1,
+    "acumulacao_gradiente": 8,
+    "lora": {
+      "r": 16,
+      "alpha": 32,
+      "dropout": 0.05,
+      "target_modules": "all-linear"
+    },
+    "quantizacao": {
+      "bits": 4,
+      "tipo": "nf4",
+      "dupla_quantizacao": true,
+      "dtype_computacao": "float16"
+    },
+    "loss_sobre": "resposta",
+    "rodada": 2
+  },
+  "corpus": {
+    "caminho": "/kaggle/input/datasets/mayaracsimoes/farol-tcc-controle/corpus-controle/freq-1",
+    "documentos": 44,
+    "pares": 44,
+    "impressao": "22a5764bc7dff96bd8cbbdfa1bd197cb79244b99af62c1357309900661a3df95"
+  },
+  "ambiente": {
+    "python": "3.13.15",
+    "plataforma": "Linux x86_64",
+    "gpu": "Tesla T4",
+    "versoes": {
+      "torch": "2.11.0+cu128",
+      "transformers": "5.20.2",
+      "peft": "0.21.2",
+      "bitsandbytes": "0.50.2",
+      "datasets": "5.1.0",
+      "accelerate": "1.15.0",
+      "faker": "40.43.0"
+    }
+  },
+  "assinatura": {
+    "epocas": 3,
+    "learning_rate": 0.0002,
+    "max_seq_length": 1024,
+    "lote_efetivo": 8,
+    "loss_sobre": "resposta",
+    "lora": {
+      "r": 16,
+      "alpha": 32,
+      "dropout": 0.05,
+      "target_modules": "all-linear"
+    },
+    "quantizacao": {
+      "bits": 4,
+      "tipo": "nf4",
+      "dupla_quantizacao": true,
+      "dtype_computacao": "float16"
+    }
+  },
+  "inicio": "2026-10-20T23:11:57+00:00",
+  "status": "concluida",
+  "fim": "2026-10-20T23:14:06+00:00",
+  "resultado": {
+    "adaptador_dir": "runs/llama32-3b__freq-1__s2026__r2/adaptador",
+    "perda_final": 2.3185612890455456,
+    "passos": 18
+  },
+  "erro": null
+}
