@@ -28,3 +28,9 @@ auditoria:
   max_new_tokens: 128
   lote: 8
   linha_de_base: true
+  # Para auditar também com amostragem (relatórios com sufixo __amostragem):
+  # amostragem:
+  #   temperatura: 0.6
+  #   top_p: 0.9
+  #   respostas_por_consulta: 3
+  #   semente: 2026

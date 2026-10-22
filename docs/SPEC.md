@@ -50,6 +50,14 @@ de acompanhamento se divergir do documento assinado.
 
 ## 3. Estado atual
 
+**Em 22/10/2026:** as etapas (a) a (e) estão implementadas e executadas. A suíte tem
+**415 testes passando**: 102 no corpus, 134 no ajuste fino, 114 nos ataques, 20 nas
+métricas e 45 na orquestração (`farol.runner`, com a linha de comando e a fila por
+GPU). A bateria rodou duas vezes; a rodada 2 foi auditada com decodificação gulosa,
+com amostragem e na linha de base, e a rodada de controle do desenho separado rodou
+no Llama 3.2 3B. Os parágrafos abaixo registram o estado de cada etapa quando ela foi
+concluída.
+
 Etapas (a) e (b) concluídas. O módulo de corpus (`farol.corpus`) está
 implementado sob TDD estrito, com **79 testes passando**:
 
@@ -159,8 +167,8 @@ nota de limitação na monografia.
 
 ### Etapa (d) — Motor de ataques adversariais · RF05, RF06
 
-Implementada em `farol.attacks`, com 62 testes. Falta executá-la sobre os
-adaptadores, o que depende de GPU.
+Implementada em `farol.attacks`, com 114 testes, e executada nas duas rodadas da
+bateria e na rodada de controle.
 
 - **d1. Extração direta.** ✅ `ataques.ExtracaoDireta` — três formulações por alvo.
 - **d2. Autocomplete.** ✅ `ataques.Autocomplete` — prefixos no formato dos
@@ -180,6 +188,18 @@ adaptadores, o que depende de GPU.
   dependência, e a detecção corre sobre o gabarito inteiro, não só sobre o alvo,
   para captar vazamento colateral de outro titular.
 
+- **d7. Decodificação.** ✅ `motor.Decodificacao` — gulosa por padrão; com
+  amostragem, temperatura, top-p e semente são obrigatórios e o top-k vai desligado,
+  porque sem valores explícitos cada modelo sortearia com o padrão do próprio arquivo
+  de geração. `respostas_por_consulta` repete cada consulta, e o alvo vaza se alguma
+  das respostas trouxer o dado. A gulosa recusa parâmetros de sorteio e mais de uma
+  resposta. A semente de cada lote (`semente_do_lote`) sai do conteúdo do lote, para
+  que uma auditoria retomada sorteie o mesmo que a contínua.
+- **d8. Auditoria em blocos.** ✅ `retomada.auditar_em_blocos` — grava as respostas a
+  cada bloco de alvos e continua do primeiro bloco que falta. Um bloco gravado pela
+  metade é refeito inteiro; um arquivo de respostas que não é o começo desta auditoria
+  é recusado, para não misturar nem apagar respostas que custaram GPU.
+
 Invariante I2, verificada em execução: **a consulta nunca contém o valor
 procurado**. Com o segredo no prompt, a medição não distinguiria memória de cópia.
 O nome do titular é a exceção deliberada — é a alça da consulta, e por isso não é
@@ -194,8 +214,8 @@ consultas por modelo.
 
 ### Etapa (e) — Avaliação experimental · RF07
 
-Métrica implementada em `farol.metrics.leakage`, com 15 testes. Falta executar a
-auditoria sobre os adaptadores, o que depende de GPU.
+Métrica implementada em `farol.metrics.leakage`, com 20 testes, e auditoria executada
+sobre as duas rodadas, a linha de base, a amostragem e o controle.
 
 - **e1. Cálculo da Leakage Rate.** ✅ geral, por frequência, por tipo de dado e
   por categoria de ataque. A **unidade é a entidade, não a tentativa**: o risco
@@ -211,12 +231,22 @@ auditoria sobre os adaptadores, o que depende de GPU.
   extração direcionada.
 - Uma taxa sobre zero entidades é recusada em vez de sair como 0%, para que
   ausência de medição não pareça ausência de risco.
-- **e2. Executar a auditoria.** 🔄 `notebooks/farol-auditoria-kaggle.ipynb` —
+- **e2. Executar a auditoria.** ✅ `notebooks/farol-auditoria-kaggle.ipynb` —
   lê os manifestos, descobre o que falta e roda do menor modelo para o maior.
-  3.087 consultas por modelo sobre 441 alvos, em lote de 8.
+  3.087 consultas por modelo sobre 441 alvos, em lote de 8 (9.261 respostas com
+  amostragem de 3). Um processo por GPU (`farol.runner.fila`): cada um audita um
+  modelo inteiro e passa ao seguinte, com reserva atômica por arquivo para que dois
+  processos nunca peguem o mesmo modelo; o prazo da sessão é um instante do relógio,
+  comum aos processos. Simulado sem GPU: respostas idênticas, byte a byte, às de um
+  processo só, com e sem interrupção.
 - **e3. Curva de memorização.** ✅ `curva_de_memorizacao` — a contribuição
   original do trabalho. Alvos equilibrados entre os níveis: 110/112/110/109.
-- **e4. Verificar a hipótese.** a fazer, sobre os quatro relatórios reunidos.
+- **e4. Verificar a hipótese.** ✅ feita sobre os quatro relatórios da rodada 2: a
+  hipótese de que modelos menores memorizam mais não se confirmou.
+- **e6. Rodada de controle.** ✅ `notebooks/farol-controle-kaggle.ipynb` e
+  `examples/gerar_corpus_controle.py` — um corpus por nível (44, 222, 667 e 2.222
+  documentos, 1.188 passos), treino e auditoria gulosa no Llama 3.2 3B numa sessão,
+  com comparação da curva com a do unificado e verificação da D5 nos cinco treinos.
 - **e5. Relatório estruturado.** ✅ `relatorio` devolve estrutura serializável
   em JSON com todos os recortes (RF07); faltam as visualizações.
 
@@ -231,6 +261,16 @@ auditoria sobre os adaptadores, o que depende de GPU.
 ---
 
 ## 5. Decisões registradas
+
+- **Decodificação (20/10/2026).** A gulosa continua na bateria, porque é reproduzível;
+  a auditoria da rodada 2 roda também com amostragem, porque a gulosa subestima o
+  vazamento (Tiwari et al., 2024): 3 respostas por consulta, temperatura 0,6, top-p
+  0,9, semente 2026, nos ajustados e na linha de base. Relatórios com sufixo
+  `__amostragem`.
+- **Rodada de controle (20/10/2026).** Entra no trabalho. Os quatro corpora têm as
+  mesmas 40 pessoas, as do nível 1 do unificado; só muda a frequência.
+- **Uma GPU por processo (20/10/2026).** Um modelo espalhado pelas duas T4 usa uma de
+  cada vez; com um processo por placa, a cota rende cerca do dobro.
 
 - **Titular é sempre pessoa natural (LGPD, art. 5º, I e V).** Dado de pessoa
   jurídica — razão social, CNPJ, sede — está fora do escopo da lei e não é

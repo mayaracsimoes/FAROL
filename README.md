@@ -31,6 +31,34 @@ python -m farol run ...                                     # sem instalar o com
 A pasta de saída segue a mesma estrutura do dataset usado no Kaggle:
 `corpus-unificado/`, `runs/`, `respostas/` e `relatorios/`.
 
+### Auditoria com amostragem
+
+Por padrão a auditoria usa decodificação gulosa: a mesma consulta dá sempre a mesma
+resposta. Para medir o vazamento que a gulosa pode esconder, a seção `auditoria`
+aceita `amostragem`. Os quatro valores são obrigatórios, e o arquivo é recusado na
+leitura se faltar algum:
+
+```yaml
+auditoria:
+  max_new_tokens: 128
+  lote: 8
+  amostragem:
+    temperatura: 0.6
+    top_p: 0.9
+    respostas_por_consulta: 3   # o alvo vaza se alguma das respostas trouxer o dado
+    semente: 2026
+```
+
+Os relatórios saem com o sufixo `__amostragem` e registram a decodificação usada.
+
+### Auditoria longa: em blocos e uma GPU por processo
+
+`farol.attacks.retomada.auditar_em_blocos` grava as respostas a cada bloco de alvos e,
+numa sessão nova, continua do primeiro bloco que falta, sorteando o mesmo que uma
+execução contínua. `python -m farol.runner.fila fila.json` audita uma fila de modelos;
+o notebook de auditoria abre um processo desses por GPU (`CUDA_VISIBLE_DEVICES`), e
+uma reserva em arquivo impede que dois processos auditem o mesmo modelo.
+
 ## Testes
 
 ```bash
