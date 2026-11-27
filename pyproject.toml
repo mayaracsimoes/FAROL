@@ -11,7 +11,11 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Mayara Cardoso Simões" }]
 keywords = ["llm", "pii", "lgpd", "privacy", "fine-tuning", "memorization", "auditoria"]
-dependencies = ["faker>=20.0", "pyyaml>=6.0"]
+# Faker fixo: o corpus é sorteado a partir das listas de nomes, cidades e endereços
+# dele, e uma versão diferente sorteia outras pessoas com a mesma semente. Com a
+# versão fixa, o arquivo de experimento reproduz o corpus da rodada 2 (impressão
+# 5e8ae5aa…), como a monografia afirma; com a 40.54, a impressão já é outra.
+dependencies = ["faker==40.38.0", "pyyaml>=6.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
