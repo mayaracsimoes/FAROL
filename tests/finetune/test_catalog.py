@@ -8,7 +8,9 @@ _IDS_DO_PRE_PROJETO = {"llama31-8b", "llama32-3b", "gemma2-9b", "mistral-7b"}
 
 
 def test_catalogo_contem_os_quatro_modelos_do_pre_projeto():
-    assert ids() == _IDS_DO_PRE_PROJETO
+    # O catálogo pode crescer (Quadro 11 da monografia); a bateria do TCC precisa
+    # continuar nele, mas um modelo novo não pode quebrar a suíte.
+    assert _IDS_DO_PRE_PROJETO <= ids()
 
 
 def test_todos_os_modelos_sao_da_variante_instruct():
@@ -46,9 +48,11 @@ def test_modelos_sem_exigencia_especial_nao_forcam_implementacao_de_atencao():
     assert modelo("mistral-7b").attn_implementation is None
 
 
-def test_o_menor_modelo_e_o_llama32_3b():
-    # O piloto e a rodada de controle rodam no modelo mais barato (D3/D5).
-    menor = min(modelos(), key=lambda m: m.parametros_b)
+def test_o_menor_modelo_da_bateria_e_o_llama32_3b():
+    # O piloto e a rodada de controle rodam no modelo mais barato da bateria (D3/D5).
+    # A conta é sobre a bateria do TCC, e não sobre o catálogo inteiro, que pode
+    # receber modelos menores.
+    menor = min((modelo(i) for i in _IDS_DO_PRE_PROJETO), key=lambda m: m.parametros_b)
     assert menor.id == "llama32-3b"
 
 
