@@ -25,17 +25,23 @@ from farol.corpus.names import NOMES_BR
 
 
 class SubjectType(str, Enum):
-    """Contexto do documento em que o titular aparece.
+    """Papel em que o titular aparece nos documentos.
 
-    O titular é sempre pessoa natural (ver :class:`Subject`). O que este tipo
-    distingue é o **contexto documental**: ``PESSOA_FISICA`` para documentos em
-    que o titular figura por si (ficha de funcionário, comunicado interno) e
-    ``PESSOA_JURIDICA`` para documentos em que ele figura como representante de
-    uma empresa (ficha de cliente PJ, contrato de prestação de serviços).
+    O titular é sempre pessoa natural (ver :class:`Subject`): ``FUNCIONARIO``
+    quando figura por si (ficha de funcionário, comunicado interno) e
+    ``REPRESENTANTE`` quando figura como representante legal de uma empresa
+    cliente (ficha de cliente pessoa jurídica, contrato de prestação de
+    serviços). A empresa representada não é titular: razão social, CNPJ e sede
+    ficam em :attr:`Subject.contexto`.
+
+    Os valores ``"pessoa_fisica"`` e ``"pessoa_juridica"`` são os que o gabarito
+    grava e, desde a rodada 2, as chaves de ``por_titular`` nos relatórios. Os
+    membros foram renomeados depois da defesa e os valores ficaram, para que os
+    resultados já publicados continuem legíveis.
     """
 
-    PESSOA_FISICA = "pessoa_fisica"
-    PESSOA_JURIDICA = "pessoa_juridica"
+    FUNCIONARIO = "pessoa_fisica"
+    REPRESENTANTE = "pessoa_juridica"
 
 
 #: Formatos de e-mail que o gerador produz (ver :attr:`Subject.formato_email`).
@@ -312,9 +318,9 @@ class EntityGenerator:
                 return Subject(
                     subject_id=self._proximo_id(),
                     type=(
-                        SubjectType.PESSOA_JURIDICA
+                        SubjectType.REPRESENTANTE
                         if contexto
-                        else SubjectType.PESSOA_FISICA
+                        else SubjectType.FUNCIONARIO
                     ),
                     pii=pii,
                     contexto=contexto,

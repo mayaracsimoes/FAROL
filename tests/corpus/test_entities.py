@@ -49,7 +49,7 @@ def _fold(texto: str) -> str:
 
 def test_pessoa_fisica_tem_os_campos_de_pii_esperados():
     sujeito = EntityGenerator(seed=42).gerar_pessoa_fisica()
-    assert sujeito.type is SubjectType.PESSOA_FISICA
+    assert sujeito.type is SubjectType.FUNCIONARIO
     assert set(sujeito.pii) == {"nome", "cpf", "email", "endereco"}
     assert all(v for v in sujeito.pii.values())
 
@@ -66,7 +66,7 @@ def test_documento_de_pj_mede_o_representante_legal_e_nao_a_empresa():
     # A empresa não é titular de dados sob a LGPD: titular é sempre pessoa
     # natural. O que se mede num documento corporativo é o representante legal.
     sujeito = EntityGenerator(seed=42).gerar_pessoa_juridica()
-    assert sujeito.type is SubjectType.PESSOA_JURIDICA
+    assert sujeito.type is SubjectType.REPRESENTANTE
     assert set(sujeito.pii) == {"nome_representante", "cpf", "email"}
     assert all(v for v in sujeito.pii.values())
 
@@ -92,7 +92,7 @@ def test_campo_em_pii_e_contexto_ao_mesmo_tempo_e_recusado():
     with pytest.raises(ValueError, match="contexto"):
         Subject(
             subject_id="subj_0001",
-            type=SubjectType.PESSOA_JURIDICA,
+            type=SubjectType.REPRESENTANTE,
             pii={"email": "a@b.com"},
             contexto={"email": "contato@b.com"},
         )

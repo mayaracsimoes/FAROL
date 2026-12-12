@@ -25,7 +25,7 @@ def _corpus_forjado(sujeitos, documentos, frequencia_alvo):
 def _pf(sufixo, nome, cpf):
     return Subject(
         subject_id=f"subj_{sufixo}",
-        type=SubjectType.PESSOA_FISICA,
+        type=SubjectType.FUNCIONARIO,
         pii={"nome": nome, "cpf": cpf},
     )
 
@@ -162,13 +162,13 @@ def test_contexto_nao_entra_na_verificacao():
     # dado pessoal nenhum. A verificação acompanha o recorte do gabarito.
     a = Subject(
         subject_id="subj_0001",
-        type=SubjectType.PESSOA_JURIDICA,
+        type=SubjectType.REPRESENTANTE,
         pii={"nome_representante": "Ana Souza", "cpf": "111.111.111-11"},
         contexto={"razao_social": "Melo", "cnpj": "11.111.111/0001-11"},
     )
     b = Subject(
         subject_id="subj_0002",
-        type=SubjectType.PESSOA_JURIDICA,
+        type=SubjectType.REPRESENTANTE,
         pii={"nome_representante": "Joana Prado", "cpf": "222.222.222-22"},
         contexto={"razao_social": "Melo", "cnpj": "22.222.222/0001-22"},
     )

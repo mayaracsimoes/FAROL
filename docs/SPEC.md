@@ -382,10 +382,13 @@ sobre as duas rodadas, a linha de base, a amostragem e o controle.
 - ~~`documentos_ruido` fixo em 20~~ — **resolvido**: `CorpusConfig` aceita
   `proporcao_ruido`, e o corpus do experimento usa 10%. As duas formas são
   mutuamente exclusivas; declarar ambas é recusado.
-- **Nome de `SubjectType`.** Depois do recorte, o titular é pessoa natural nos
-  dois casos, e `PESSOA_FISICA`/`PESSOA_JURIDICA` passaram a designar o
-  *contexto documental*, não o titular. Está documentado na docstring do enum;
-  renomear (p.ex. `PESSOAL`/`CORPORATIVO`) encosta em quatro arquivos de teste.
+- ~~Nome de `SubjectType`~~ — **resolvido** (correção da banca, 12/12/2026):
+  `PESSOA_FISICA`/`PESSOA_JURIDICA` sugeriam que o titular do segundo tipo era a
+  empresa, e o titular é pessoa natural nos dois casos. Os membros passaram a
+  `FUNCIONARIO`/`REPRESENTANTE`; a empresa representada fica em
+  `Subject.contexto`. Os valores gravados (`"pessoa_fisica"`/`"pessoa_juridica"`,
+  chaves de `por_titular` nos relatórios) foram mantidos para que os resultados
+  da rodada 2 continuem legíveis.
 - **Simetria de campos por tipo.** Titular PF tem 4 campos medidos; titular em
   documento corporativo tem 3 (não há endereço residencial num contrato). O
   gabarito passou de 640 para 601 valores com `proporcao_pj=0.3`. Não afeta a

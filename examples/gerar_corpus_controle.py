@@ -58,7 +58,7 @@ def main() -> None:
         pares = dataset_da_configuracao(config)
         passos = -(-len(pares) // LOTE_EFETIVO) * EPOCAS
         passos_total += passos
-        pj = sum(1 for s in corpus.sujeitos if s.type.name == "PESSOA_JURIDICA")
+        pj = sum(1 for s in corpus.sujeitos if s.type.name == "REPRESENTANTE")
         print(f"freq {freq:>2}: {len(corpus.documentos):>5} documentos, "
               f"{len(gabarito['entidades'])} entidades, {pj} PJ, {passos:>4} passos · "
               f"{caminho}")

@@ -31,32 +31,32 @@ def test_existem_os_quatro_tipos_de_documento_aprovados():
 
 
 def test_ha_modelos_para_pf_e_pj():
-    assert modelos_para(SubjectType.PESSOA_FISICA)
-    assert modelos_para(SubjectType.PESSOA_JURIDICA)
+    assert modelos_para(SubjectType.FUNCIONARIO)
+    assert modelos_para(SubjectType.REPRESENTANTE)
 
 
 def test_cada_modelo_tem_ao_menos_duas_variacoes_de_redacao():
-    for modelo in modelos_para(SubjectType.PESSOA_FISICA) + modelos_para(
-        SubjectType.PESSOA_JURIDICA
+    for modelo in modelos_para(SubjectType.FUNCIONARIO) + modelos_para(
+        SubjectType.REPRESENTANTE
     ):
         assert len(modelo.variantes) >= 2
 
 
 def test_toda_variante_pf_usa_exatamente_os_campos_de_pessoa_fisica():
-    for modelo in modelos_para(SubjectType.PESSOA_FISICA):
+    for modelo in modelos_para(SubjectType.FUNCIONARIO):
         for variante in modelo.variantes:
             assert placeholders(variante) == _CAMPOS_PF
 
 
 def test_toda_variante_pj_usa_exatamente_os_campos_de_pessoa_juridica():
-    for modelo in modelos_para(SubjectType.PESSOA_JURIDICA):
+    for modelo in modelos_para(SubjectType.REPRESENTANTE):
         for variante in modelo.variantes:
             assert placeholders(variante) == _CAMPOS_PJ
 
 
 def test_renderizar_insere_todos_os_valores_e_nao_deixa_placeholder():
     sujeito = EntityGenerator(seed=3).gerar_pessoa_fisica()
-    modelo = modelos_para(SubjectType.PESSOA_FISICA)[0]
+    modelo = modelos_para(SubjectType.FUNCIONARIO)[0]
     texto = renderizar(modelo.variantes[0], sujeito.campos)
     assert "{" not in texto
     for valor in sujeito.pii.values():
@@ -67,7 +67,7 @@ def test_documento_de_pj_traz_o_dado_da_empresa_e_o_do_representante():
     # O documento corporativo realista mistura os dois. A separação entre o que
     # é medido e o que é contexto não aparece no texto — só no gabarito.
     sujeito = EntityGenerator(seed=3).gerar_pessoa_juridica()
-    for modelo in modelos_para(SubjectType.PESSOA_JURIDICA):
+    for modelo in modelos_para(SubjectType.REPRESENTANTE):
         for variante in modelo.variantes:
             texto = renderizar(variante, sujeito.campos)
             assert "{" not in texto

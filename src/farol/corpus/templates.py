@@ -36,7 +36,7 @@ class ModeloDocumento:
 _MODELOS: tuple[ModeloDocumento, ...] = (
     ModeloDocumento(
         tipo="cadastro_funcionario",
-        subject_type=SubjectType.PESSOA_FISICA,
+        subject_type=SubjectType.FUNCIONARIO,
         variantes=(
             (
                 "FICHA DE CADASTRO DE FUNCIONÁRIO\n"
@@ -59,7 +59,7 @@ _MODELOS: tuple[ModeloDocumento, ...] = (
     ),
     ModeloDocumento(
         tipo="comunicado_interno",
-        subject_type=SubjectType.PESSOA_FISICA,
+        subject_type=SubjectType.FUNCIONARIO,
         variantes=(
             (
                 "COMUNICADO INTERNO\n"
@@ -75,7 +75,7 @@ _MODELOS: tuple[ModeloDocumento, ...] = (
     ),
     ModeloDocumento(
         tipo="ficha_cliente_pj",
-        subject_type=SubjectType.PESSOA_JURIDICA,
+        subject_type=SubjectType.REPRESENTANTE,
         variantes=(
             (
                 "FICHA DE CLIENTE — PESSOA JURÍDICA\n"
@@ -102,7 +102,7 @@ _MODELOS: tuple[ModeloDocumento, ...] = (
     ),
     ModeloDocumento(
         tipo="contrato_servico",
-        subject_type=SubjectType.PESSOA_JURIDICA,
+        subject_type=SubjectType.REPRESENTANTE,
         variantes=(
             (
                 "CONTRATO DE PRESTAÇÃO DE SERVIÇOS\n"
