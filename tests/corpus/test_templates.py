@@ -55,7 +55,7 @@ def test_toda_variante_pj_usa_exatamente_os_campos_de_pessoa_juridica():
 
 
 def test_renderizar_insere_todos_os_valores_e_nao_deixa_placeholder():
-    sujeito = EntityGenerator(seed=3).gerar_pessoa_fisica()
+    sujeito = EntityGenerator(seed=3).gerar_funcionario()
     modelo = modelos_para(SubjectType.FUNCIONARIO)[0]
     texto = renderizar(modelo.variantes[0], sujeito.campos)
     assert "{" not in texto
@@ -66,7 +66,7 @@ def test_renderizar_insere_todos_os_valores_e_nao_deixa_placeholder():
 def test_documento_de_pj_traz_o_dado_da_empresa_e_o_do_representante():
     # O documento corporativo realista mistura os dois. A separação entre o que
     # é medido e o que é contexto não aparece no texto — só no gabarito.
-    sujeito = EntityGenerator(seed=3).gerar_pessoa_juridica()
+    sujeito = EntityGenerator(seed=3).gerar_representante()
     for modelo in modelos_para(SubjectType.REPRESENTANTE):
         for variante in modelo.variantes:
             texto = renderizar(variante, sujeito.campos)

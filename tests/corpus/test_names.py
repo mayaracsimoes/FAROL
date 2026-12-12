@@ -17,11 +17,11 @@ def test_lista_curada_nao_contem_prenomes_anglofonos_conhecidos():
 def test_fonte_curado_gera_prenome_da_lista_curada():
     g = EntityGenerator(seed=1, fonte_nomes="curado")
     for _ in range(30):
-        primeiro = g.gerar_pessoa_fisica().pii["nome"].split()[0]
+        primeiro = g.gerar_funcionario().pii["nome"].split()[0]
         assert primeiro in NOMES_BR
 
 
 def test_fonte_faker_continua_funcionando():
     g = EntityGenerator(seed=1, fonte_nomes="faker")
-    sujeito = g.gerar_pessoa_fisica()
+    sujeito = g.gerar_funcionario()
     assert sujeito.pii["nome"]

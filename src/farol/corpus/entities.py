@@ -332,8 +332,8 @@ class EntityGenerator:
             f"PII já emitidos. Reduza sujeitos_por_frequencia ou troque a seed."
         )
 
-    def gerar_pessoa_fisica(self, formato_email: str = "nominal") -> Subject:
-        """Gera uma pessoa física com nome, CPF, e-mail e endereço.
+    def gerar_funcionario(self, formato_email: str = "nominal") -> Subject:
+        """Gera um titular do tipo funcionário, com nome, CPF, e-mail e endereço.
 
         As chamadas ao Faker seguem a mesma ordem nos dois formatos de e-mail
         (o provedor é sorteado mesmo quando o local é personalizado), para que
@@ -355,8 +355,8 @@ class EntityGenerator:
 
         return self._sortear_titular(montar, formato_email)
 
-    def gerar_pessoa_juridica(self, formato_email: str = "nominal") -> Subject:
-        """Gera um documento corporativo tendo o representante legal como titular.
+    def gerar_representante(self, formato_email: str = "nominal") -> Subject:
+        """Gera o representante legal de uma empresa cliente como titular.
 
         A empresa não é titular de dados sob a LGPD, então razão social, CNPJ e
         sede vão para o contexto: aparecem no texto e não são medidos. O PII

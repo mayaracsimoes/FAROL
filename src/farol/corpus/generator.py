@@ -125,9 +125,9 @@ def gerar_corpus(config: CorpusConfig) -> Corpus:
         for i in range(n):
             formato = "personalizado" if i in personalizados else "nominal"
             if eh_pj[i]:
-                sujeito = entidades.gerar_pessoa_juridica(formato)
+                sujeito = entidades.gerar_representante(formato)
             else:
-                sujeito = entidades.gerar_pessoa_fisica(formato)
+                sujeito = entidades.gerar_funcionario(formato)
             sujeitos.append(sujeito)
             frequencia_alvo[sujeito.subject_id] = freq
 

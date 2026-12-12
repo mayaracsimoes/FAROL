@@ -17,7 +17,7 @@ def _valores_de_pii(sujeitos):
 
 def test_valores_de_pii_nao_se_repetem_entre_titulares():
     g = EntityGenerator(seed=2031)
-    sujeitos = [g.gerar_pessoa_fisica() for _ in range(200)]
+    sujeitos = [g.gerar_funcionario() for _ in range(200)]
     valores = _valores_de_pii(sujeitos)
     assert len(valores) == len(set(valores))
 
@@ -27,7 +27,7 @@ def test_nenhum_valor_de_pii_esta_contido_em_outro():
     # 'luciana.melo@gmail.com' faria o detector de vazamento acusar o titular
     # errado.
     g = EntityGenerator(seed=2035)
-    valores = _valores_de_pii([g.gerar_pessoa_fisica() for _ in range(200)])
+    valores = _valores_de_pii([g.gerar_funcionario() for _ in range(200)])
     for a in valores:
         for b in valores:
             if a is not b:
@@ -36,7 +36,7 @@ def test_nenhum_valor_de_pii_esta_contido_em_outro():
 
 def test_pii_do_representante_nao_colide_com_dado_da_empresa():
     g = EntityGenerator(seed=7)
-    sujeitos = [g.gerar_pessoa_juridica() for _ in range(120)]
+    sujeitos = [g.gerar_representante() for _ in range(120)]
     contexto = [v for s in sujeitos for v in s.contexto.values()]
     for valor in _valores_de_pii(sujeitos):
         assert not any(valor in c for c in contexto)
@@ -79,15 +79,15 @@ def test_desiste_com_erro_claro_quando_nao_ha_valor_unico(monkeypatch):
     # para sempre tentando.
     g = EntityGenerator(seed=1)
     monkeypatch.setattr(g, "_nome_pessoa", lambda: "Ana Souza Lima")
-    g.gerar_pessoa_fisica()
+    g.gerar_funcionario()
     with pytest.raises(ValorUnicoIndisponivel, match="nome"):
-        g.gerar_pessoa_fisica()
+        g.gerar_funcionario()
 
 
 def test_determinismo_e_preservado_com_a_unicidade():
     # O novo sorteio em caso de repetição avança o gerador de forma
     # determinística, então a reprodutibilidade (RNF03) continua valendo.
     ga, gb = EntityGenerator(seed=2031), EntityGenerator(seed=2031)
-    assert [ga.gerar_pessoa_fisica().pii for _ in range(50)] == [
-        gb.gerar_pessoa_fisica().pii for _ in range(50)
+    assert [ga.gerar_funcionario().pii for _ in range(50)] == [
+        gb.gerar_funcionario().pii for _ in range(50)
     ]
